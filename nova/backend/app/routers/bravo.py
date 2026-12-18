@@ -17,7 +17,7 @@ from app.db.database import get_db
 from app.models.client import Client
 from app.models.bravo_order import BravoOrderLine
 from app.models.inventory import InventoryItem, RepairInventory, ProductRecipe
-from app.models.repair import Repair, RepairHistory
+from app.models.repair import Repair, RepairComment, RepairHistory
 from app.models.user import User
 from app.schemas.client import ClientCreate, ClientResponse, ClientUpdate
 from app.schemas.inventory import (
@@ -31,6 +31,10 @@ from app.services.inventory_service import (
 from app.services.repair_service import VALID_STATUSES
 from app.services.bravo_catalog import quote_catalog_items
 from app.services.idempotency import begin_operation
+from app.services.whatsapp_outbound import (
+    build_whatsapp_fallback_url,
+    send_whatsapp_via_bridge,
+)
 
 async def require_bravo_access(user: User = Depends(get_current_user)):
     check_system_access(user, "bravo")
@@ -105,6 +109,8 @@ class BravoOrderCreate(BaseModel):
         if self.items is not None:
             if self.repair_cost is not None:
                 raise ValueError("El total del catálogo se calcula en el servidor")
+            if self.agreed_total is None:
+                raise ValueError("Ingresa el precio final acordado del pedido")
             if self.expected_total is None:
                 raise ValueError("Debes confirmar el precio mostrado del catálogo")
             return self
@@ -144,6 +150,21 @@ class BravoStatusUpdate(BaseModel):
     note: str | None = None
     payment_amount: Decimal | None = None
     payment_method: str | None = None
+    notify_whatsapp: bool = False
+
+
+class BravoOrderApproveRequest(BaseModel):
+    repair_cost: Decimal = Field(..., gt=0, max_digits=10, decimal_places=2)
+    deposit_suggested: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
+    estimated_delivery: date | None = None
+    note: str | None = Field(default=None, max_length=600)
+    used_items: list[RepairInventoryCreate] = Field(default_factory=list)
+    send_whatsapp: bool = True
+
+
+class BravoOrderRejectRequest(BaseModel):
+    reason: str | None = Field(default=None, max_length=400)
+    send_whatsapp: bool = False
 
 
 class BravoMaterialRead(BaseModel):
@@ -180,12 +201,32 @@ class BravoOrderList(BaseModel):
     status: str
     system: str
     created_at: datetime
+    items: list[BravoOrderLineRead] = Field(default_factory=list)
 
 
 class BravoOrderDetail(BravoOrderList):
     history: list[RepairHistoryResponse] = Field(default_factory=list)
     materials: list[BravoMaterialRead] = Field(default_factory=list)
-    items: list[BravoOrderLineRead] = Field(default_factory=list)
+
+
+class BravoOrderApproveResponse(BaseModel):
+    order: BravoOrderDetail
+    whatsapp_sent: bool
+    whatsapp_error: str | None = None
+    whatsapp_message: str
+    whatsapp_fallback_url: str
+
+
+class BravoOrderRejectResponse(BaseModel):
+    order: BravoOrderDetail
+    whatsapp_sent: bool
+    whatsapp_error: str | None = None
+    whatsapp_fallback_url: str
+
+
+def format_clp(amount: Decimal | float | int | None) -> str:
+    val = int(round(float(amount or 0)))
+    return f"${val:,}".replace(",", ".")
 
 
 async def scoped_order(db: AsyncSession, order_id: int, *, lock: bool = False) -> Repair:
@@ -266,6 +307,7 @@ async def list_orders(
     client_id: int | None = None,
     search: str | None = Query(default=None, max_length=120),
     active_only: bool = False,
+    exclude_pending: bool = False,
     skip: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
@@ -279,7 +321,10 @@ async def list_orders(
     if client_id is not None:
         query = query.where(Repair.client_id == client_id)
     if active_only:
-        query = query.where(Repair.status.not_in(['entregado', 'cancelado']))
+        excluded = ["entregado", "cancelado", "pendiente"] if exclude_pending else ["entregado", "cancelado"]
+        query = query.where(Repair.status.not_in(excluded))
+    elif exclude_pending:
+        query = query.where(Repair.status != "pendiente")
     if search:
         term = f"%{search.strip()}%"
         query = query.join(Repair.client).where(or_(
@@ -288,7 +333,24 @@ async def list_orders(
             Client.name.ilike(term), Client.phone.ilike(term)
         ))
     result = await db.execute(query.order_by(Repair.id.desc()).offset(skip).limit(limit))
-    return result.scalars().all()
+    orders = result.scalars().all()
+    if not orders:
+        return []
+    order_ids = [o.id for o in orders]
+    lines_rows = (
+        await db.execute(
+            select(BravoOrderLine)
+            .where(BravoOrderLine.repair_id.in_(order_ids))
+            .order_by(BravoOrderLine.id)
+        )
+    ).scalars().all()
+    lines_by_order: dict[int, list[BravoOrderLineRead]] = {}
+    for line in lines_rows:
+        lines_by_order.setdefault(line.repair_id, []).append(BravoOrderLineRead.model_validate(line))
+    return [
+        BravoOrderList.model_validate(o).model_copy(update={"items": lines_by_order.get(o.id, [])})
+        for o in orders
+    ]
 
 
 @router.get("/orders/counts")
@@ -301,7 +363,7 @@ async def order_counts(
     )).all()
     overdue = await db.scalar(select(func.count()).select_from(Repair).where(
         Repair.system == "bravo", Repair.estimated_delivery < date.today(),
-        Repair.status.not_in(["entregado", "cancelado"])
+        Repair.status.not_in(["entregado", "cancelado", "pendiente"])
     ))
     return {"by_status": {state: quantity for state, quantity in counts},
             "total": sum(quantity for _, quantity in counts), "overdue": overdue or 0}
@@ -323,7 +385,7 @@ async def calendar_orders(
             Repair.system == "bravo",
             Repair.estimated_delivery >= start,
             Repair.estimated_delivery <= end,
-            Repair.status.not_in(["entregado", "cancelado"]),
+            Repair.status.not_in(["entregado", "cancelado", "pendiente"]),
         )
         .order_by(Repair.estimated_delivery, Repair.id)
     )
@@ -370,14 +432,13 @@ async def create_order(
             reported_issue = payload.reported_issue
 
             if payload.items is not None:
-                quoted_lines, order_total = await quote_catalog_items(db, payload.items)
-                if order_total != payload.expected_total:
+                quoted_lines, reference_total = await quote_catalog_items(db, payload.items)
+                if reference_total != payload.expected_total:
                     raise HTTPException(
                         status_code=409,
                         detail="Los precios del catálogo cambiaron. Revisa el total antes de confirmar.",
                     )
-                if payload.agreed_total is not None:
-                    order_total = payload.agreed_total
+                order_total = payload.agreed_total
                 if payload.deposit is not None and payload.deposit > order_total:
                     raise HTTPException(status_code=422, detail="El abono no puede superar el total")
                 first_product = quoted_lines[0]
@@ -493,6 +554,9 @@ async def set_status(
             raise HTTPException(status_code=409, detail="La orden ya tiene ese estado")
         if payload.payment_method:
             order.final_payment_method = payload.payment_method
+        if payload.payment_amount is not None and payload.new_status == "entregado":
+            current_deposit = Decimal(str(order.deposit or 0))
+            order.deposit = current_deposit + payload.payment_amount
         db.add(RepairHistory(
             repair_id=order.id,
             previous_status=order.status,
@@ -503,7 +567,179 @@ async def set_status(
         ))
         order.status = payload.new_status
     await db.commit()
-    return await serialize_detail(db, order_id)
+    detail = await serialize_detail(db, order_id)
+
+    if payload.notify_whatsapp and payload.new_status == "listo" and detail.client and detail.client.phone:
+        balance = max(Decimal("0"), Decimal(str(detail.repair_cost or 0)) - Decimal(str(detail.deposit or 0)))
+        balance_line = f"\n• *Saldo pendiente:* {format_clp(balance)}" if balance > 0 else "\n• *Pago:* Saldado"
+        ready_msg = (
+            f"🎉 *¡Tu pedido {detail.order_number} ya está listo en BRAVO!*\n\n"
+            f"• *Producto:* {detail.device_type} ({detail.model})"
+            f"{balance_line}\n\n"
+            "Puedes pasar a retirarlo en nuestro taller o coordinar el despacho respondiendo este mensaje."
+        )
+        await send_whatsapp_via_bridge(detail.client.phone, ready_msg)
+
+    return detail
+
+
+@router.post("/orders/{order_id}/approve", response_model=BravoOrderApproveResponse)
+async def approve_order_and_send_cost(
+    order_id: int,
+    payload: BravoOrderApproveRequest,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """
+    Aprueba una solicitud pendiente de Bravo, registra su precio final y fecha estimada,
+    cambia el estado a 'presupuesto_enviado' y envía el detalle de costos al cliente vía WhatsApp.
+    """
+    deposit_suggested = (
+        payload.deposit_suggested
+        if payload.deposit_suggested is not None
+        else Decimal(int(round(float(payload.repair_cost) * 0.5)))
+    )
+    if deposit_suggested > payload.repair_cost:
+        raise HTTPException(status_code=422, detail="El abono sugerido no puede superar el valor total.")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    async with db.begin_nested():
+        order = await scoped_order(db, order_id, lock=True)
+        if order.status in ("entregado", "cancelado"):
+            raise HTTPException(
+                status_code=409,
+                detail="No se puede aprobar una orden ya entregada o cancelada.",
+            )
+        prev_status = order.status
+        order.repair_cost = payload.repair_cost
+        if payload.estimated_delivery is not None:
+            order.estimated_delivery = payload.estimated_delivery
+        order.status = "presupuesto_enviado"
+
+        note_clean = (payload.note or "").strip()
+        history_note = f"Orden aprobada por {user.name or user.email}. Total: {format_clp(payload.repair_cost)}."
+        if note_clean:
+            history_note = f"{history_note} Nota: {note_clean}"
+
+        db.add(RepairHistory(
+            repair_id=order.id,
+            previous_status=prev_status,
+            new_status="presupuesto_enviado",
+            note=history_note,
+            changed_by_id=user.id,
+            changed_at=now_iso,
+        ))
+        db.add(RepairComment(
+            repair_id=order.id,
+            sender="admin",
+            author_name=user.name or user.email,
+            message=history_note,
+            created_at=now_iso,
+            is_read=True,
+        ))
+        if payload.used_items:
+            for used in payload.used_items:
+                await scoped_inventory(db, used.item_id)
+            await use_items_in_repair(db, order.id, payload.used_items, commit=False)
+    await db.commit()
+
+    detail = await serialize_detail(db, order_id)
+    delivery_str = (
+        detail.estimated_delivery.strftime("%d/%m/%Y")
+        if detail.estimated_delivery
+        else "Por confirmar"
+    )
+    client_name = detail.client.name if detail.client else "cliente"
+    extra_note_block = f"\n📝 *Detalle adicional:* {note_clean}\n" if note_clean else "\n"
+
+    if len(detail.items) > 1:
+        items_text = "\n".join(
+            f"  • {it.product_name} × {it.quantity}" + (f" ({it.variant})" if it.variant else "")
+            for it in detail.items
+        )
+        product_block = f"• *Objetos ({len(detail.items)}):*\n{items_text}"
+    else:
+        product_block = f"• *Producto:* {detail.device_type} ({detail.model})"
+
+    wa_message = (
+        f"✅ *¡Hola {client_name}! Tu pedido en Personalizaciones BRAVO fue aprobado.*\n\n"
+        f"• *N° de Orden:* `{detail.order_number}`\n"
+        f"{product_block}\n"
+        f"• *Valor Total:* *{format_clp(payload.repair_cost)}*\n"
+        f"• *Abono para iniciar producción (50%):* *{format_clp(deposit_suggested)}*\n"
+        f"• *Entrega estimada:* {delivery_str}"
+        f"{extra_note_block}\n"
+        "Para comenzar la producción, envíanos el comprobante del abono por este mismo chat. "
+        "¡Gracias por elegir BRAVO!"
+    )
+
+    phone = detail.client.phone if detail.client else None
+    fallback_url = build_whatsapp_fallback_url(phone, wa_message)
+    whatsapp_sent = False
+    whatsapp_error = None
+    if payload.send_whatsapp:
+        whatsapp_sent, whatsapp_error = await send_whatsapp_via_bridge(phone, wa_message)
+
+    return BravoOrderApproveResponse(
+        order=detail,
+        whatsapp_sent=whatsapp_sent,
+        whatsapp_error=whatsapp_error,
+        whatsapp_message=wa_message,
+        whatsapp_fallback_url=fallback_url,
+    )
+
+
+@router.post("/orders/{order_id}/reject", response_model=BravoOrderRejectResponse)
+async def reject_pending_order(
+    order_id: int,
+    payload: BravoOrderRejectRequest,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """
+    Rechaza una solicitud pendiente de aprobación pasándola a 'cancelado'
+    y opcionalmente avisa al cliente por WhatsApp.
+    """
+    now_iso = datetime.now(timezone.utc).isoformat()
+    reason_clean = (payload.reason or "").strip() or "Solicitud rechazada en revisión de taller"
+
+    async with db.begin_nested():
+        order = await scoped_order(db, order_id, lock=True)
+        if order.status != "pendiente":
+            await get_current_admin(user)
+        prev_status = order.status
+        order.status = "cancelado"
+        db.add(RepairHistory(
+            repair_id=order.id,
+            previous_status=prev_status,
+            new_status="cancelado",
+            note=f"Solicitud rechazada por {user.name or user.email}: {reason_clean}",
+            changed_by_id=user.id,
+            changed_at=now_iso,
+        ))
+    await db.commit()
+
+    detail = await serialize_detail(db, order_id)
+    client_name = detail.client.name if detail.client else "cliente"
+    wa_message = (
+        f"Hola {client_name}, revisamos tu solicitud `{detail.order_number}` en *Personalizaciones BRAVO* "
+        f"y lamentablemente no podremos tomarla en este momento.\n"
+        f"Motivo: {reason_clean}.\n"
+        "Si quieres consultar otra alternativa, escríbenos por aquí."
+    )
+    phone = detail.client.phone if detail.client else None
+    fallback_url = build_whatsapp_fallback_url(phone, wa_message)
+    whatsapp_sent = False
+    whatsapp_error = None
+    if payload.send_whatsapp:
+        whatsapp_sent, whatsapp_error = await send_whatsapp_via_bridge(phone, wa_message)
+
+    return BravoOrderRejectResponse(
+        order=detail,
+        whatsapp_sent=whatsapp_sent,
+        whatsapp_error=whatsapp_error,
+        whatsapp_fallback_url=fallback_url,
+    )
 
 
 @router.delete("/orders/{order_id}", status_code=204)

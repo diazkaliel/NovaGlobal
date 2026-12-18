@@ -2,9 +2,9 @@ import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Palette, Package, Calendar as CalendarIcon, Clock, ArrowRight, User,
-  Sparkles, CheckCircle2, ChevronRight, AlertCircle, DollarSign, Image as ImageIcon,
+  Plus, CheckCircle2, ChevronRight, AlertCircle, DollarSign, Image as ImageIcon,
   AlertTriangle, Zap, Search, Layers, X, Download,
-  Flame, RefreshCw, ShieldCheck
+  RefreshCw, ShieldCheck, ClipboardCheck,
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { getBravoOrders, getBravoOrderCounts, updateBravoOrderStatus } from '../../api/bravo'
@@ -18,52 +18,36 @@ import api from '../../api/client'
 const KANBAN_COLUMNS = [
   {
     id: 'design',
-    title: 'Diseño & Muestras',
+    title: 'Cotizado y Diseño',
+    subtitle: 'Esperando abono o aprobación',
     icon: Palette,
-    statuses: ['pendiente', 'recibido', 'diagnostico', 'presupuesto_enviado', 'diseno_aprobado'],
-    accentColor: '#a855f7',
-    badgeClass: 'bg-purple-500/15 border-purple-500/40 text-purple-300',
-    headerGlow: 'from-purple-950/70 via-purple-900/30 to-transparent',
-    borderClass: 'border-purple-500/30',
-  },
-  {
-    id: 'waiting',
-    title: 'Espera de Insumos',
-    icon: Package,
-    statuses: ['esperando_repuesto'],
-    accentColor: '#f59e0b',
-    badgeClass: 'bg-amber-500/15 border-amber-500/40 text-amber-300',
-    headerGlow: 'from-amber-950/70 via-amber-900/30 to-transparent',
-    borderClass: 'border-amber-500/30',
+    statuses: ['presupuesto_enviado', 'recibido', 'diagnostico', 'diseno_aprobado'],
+    dotColor: '#a78bfa',
   },
   {
     id: 'production',
     title: 'En Producción',
+    subtitle: 'Estampado y taller activo',
     icon: Zap,
-    statuses: ['en_reparacion', 'critico', 'en_garantia'],
-    accentColor: '#06b6d4',
-    badgeClass: 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300',
-    headerGlow: 'from-cyan-950/70 via-cyan-900/30 to-transparent',
-    borderClass: 'border-cyan-500/30',
+    statuses: ['en_reparacion', 'esperando_repuesto', 'critico', 'en_garantia'],
+    dotColor: '#38bdf8',
   },
   {
     id: 'ready',
-    title: 'Listo p/ Entrega',
+    title: 'Listo para Entrega',
+    subtitle: 'Terminados en mesón',
     icon: CheckCircle2,
     statuses: ['listo'],
-    accentColor: '#10b981',
-    badgeClass: 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300',
-    headerGlow: 'from-emerald-950/70 via-emerald-900/30 to-transparent',
-    borderClass: 'border-emerald-500/30',
-  }
+    dotColor: '#10b981',
+  },
 ]
 
-const TECHNIQUE_COLORS = {
-  dtf_textil: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40',
-  sublimacion: 'bg-pink-500/20 text-pink-300 border-pink-500/40',
-  vinilo: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
-  dtf_uv: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
-  serigrafia: 'bg-orange-500/20 text-orange-300 border-orange-500/40'
+const TECHNIQUE_PILLS = {
+  dtf_textil: 'bg-indigo-500/12 text-indigo-300 border-indigo-400/25',
+  sublimacion: 'bg-pink-500/12 text-pink-300 border-pink-400/25',
+  vinilo: 'bg-amber-500/12 text-amber-300 border-amber-400/25',
+  dtf_uv: 'bg-sky-500/12 text-sky-300 border-sky-400/25',
+  serigrafia: 'bg-orange-500/12 text-orange-300 border-orange-400/25',
 }
 
 export default function BravoDashboardPage() {
@@ -86,7 +70,7 @@ export default function BravoDashboardPage() {
     hilos_cortados: true,
     sin_manchas: true,
     curado_temperatura: true,
-    empaque_correcto: true
+    empaque_correcto: true,
   })
   const [qaComments, setQaComments] = useState('')
   const [qaSubmitting, setQaSubmitting] = useState(false)
@@ -95,7 +79,7 @@ export default function BravoDashboardPage() {
     if (showLoading) setLoading(true)
     try {
       const [repairsRes, countsRes, inventoryCountsRes] = await Promise.all([
-        getBravoOrders({ active_only: true, limit: 100 }),
+        getBravoOrders({ active_only: true, exclude_pending: true, limit: 100 }),
         getBravoOrderCounts().catch(() => ({ data: { by_status: {}, total: 0, overdue: 0 } })),
         api.get('/bravo/inventory/counts').catch(() => ({ data: { total: 0 } })),
       ])
@@ -113,32 +97,41 @@ export default function BravoDashboardPage() {
     fetchData()
   }, [])
 
+  const pendingApprovalsCount = counts.by_status?.pendiente || 0
+
   const activeOrders = orders.filter(
-    (o) => !['entregado', 'cancelado'].includes(o.status)
+    (o) => !['entregado', 'cancelado', 'pendiente'].includes(o.status)
   )
 
-  const filteredActiveOrders = activeOrders.filter(o => {
+  const filteredActiveOrders = activeOrders.filter((o) => {
+    const q = kanbanSearch.trim().toLowerCase()
     const matchSearch =
-      (o.order_number || '').toLowerCase().includes(kanbanSearch.toLowerCase()) ||
-      (o.client?.name || '').toLowerCase().includes(kanbanSearch.toLowerCase()) ||
-      (o.model || '').toLowerCase().includes(kanbanSearch.toLowerCase()) ||
-      (o.brand || '').toLowerCase().includes(kanbanSearch.toLowerCase()) ||
-      (o.device_type || '').toLowerCase().includes(kanbanSearch.toLowerCase())
+      !q ||
+      (o.order_number || '').toLowerCase().includes(q) ||
+      (o.client?.name || '').toLowerCase().includes(q) ||
+      (o.model || '').toLowerCase().includes(q) ||
+      (o.brand || '').toLowerCase().includes(q) ||
+      (o.device_type || '').toLowerCase().includes(q)
 
-    const matchTech = techniqueFilter === 'all' || (o.print_technique || '').toLowerCase() === techniqueFilter.toLowerCase()
+    const matchTech =
+      techniqueFilter === 'all' ||
+      (o.print_technique || '').toLowerCase() === techniqueFilter.toLowerCase()
 
     return matchSearch && matchTech
   })
 
   const getNextStageLabel = (orderItem) => {
-    if (['pendiente', 'recibido', 'diagnostico', 'presupuesto_enviado', 'diseno_aprobado'].includes(orderItem.status)) {
-      return '⚡ Pasar a Producción'
-    } else if (orderItem.status === 'esperando_repuesto') {
-      return '⚡ Continuar Producción'
-    } else if (['en_reparacion', 'critico', 'en_garantia'].includes(orderItem.status)) {
-      return '✅ Marcar Listo'
-    } else if (orderItem.status === 'listo') {
-      return '💰 Entregar & Cobrar'
+    if (['recibido', 'diagnostico', 'presupuesto_enviado', 'diseno_aprobado'].includes(orderItem.status)) {
+      return 'A Producción'
+    }
+    if (orderItem.status === 'esperando_repuesto') {
+      return 'Retomar'
+    }
+    if (['en_reparacion', 'critico', 'en_garantia'].includes(orderItem.status)) {
+      return 'Listo y Avisar'
+    }
+    if (orderItem.status === 'listo') {
+      return 'Entregar'
     }
     return 'Avanzar'
   }
@@ -147,7 +140,7 @@ export default function BravoDashboardPage() {
     setActionError('')
     let nextStatus = ''
 
-    if (['pendiente', 'recibido', 'diagnostico', 'presupuesto_enviado', 'diseno_aprobado', 'esperando_repuesto'].includes(orderItem.status)) {
+    if (['recibido', 'diagnostico', 'presupuesto_enviado', 'diseno_aprobado', 'esperando_repuesto'].includes(orderItem.status)) {
       nextStatus = 'en_reparacion'
     } else if (['en_reparacion', 'critico', 'en_garantia'].includes(orderItem.status)) {
       nextStatus = 'listo'
@@ -157,20 +150,20 @@ export default function BravoDashboardPage() {
       if (total - deposit > 0) {
         setDeliveryModalOrder(orderItem)
         return
-      } else {
-        nextStatus = 'entregado'
       }
+      nextStatus = 'entregado'
     }
 
     if (!nextStatus) return
 
     const previousOrders = [...orders]
-    setOrders(prev => prev.map(o => o.id === orderItem.id ? { ...o, status: nextStatus } : o))
+    setOrders((prev) => prev.map((o) => (o.id === orderItem.id ? { ...o, status: nextStatus } : o)))
 
     try {
       await updateBravoOrderStatus(orderItem.id, {
         new_status: nextStatus,
-        note: 'Estado avanzado rápidamente desde el Tablero Kanban'
+        note: 'Estado avanzado desde el tablero de taller',
+        notify_whatsapp: nextStatus === 'listo',
       })
       await fetchData(false)
     } catch (err) {
@@ -182,7 +175,7 @@ export default function BravoDashboardPage() {
           hilos_cortados: true,
           sin_manchas: true,
           curado_temperatura: true,
-          empaque_correcto: true
+          empaque_correcto: true,
         })
         setQaComments('')
       } else {
@@ -196,30 +189,28 @@ export default function BravoDashboardPage() {
     if (!qaModalOrder) return
     setQaSubmitting(true)
     try {
-      const passed = Object.values(qaChecklist).every(val => val === true)
+      const passed = Object.values(qaChecklist).every((val) => val === true)
       if (!passed) {
-        alert('Debes marcar todos los puntos de calidad para aprobar la orden.')
+        setActionError('Debes marcar todos los puntos de calidad para aprobar la orden.')
         setQaSubmitting(false)
         return
       }
-
       await createQAInspection({
         order_id: qaModalOrder.id,
         checklist_results: qaChecklist,
         passed: true,
-        comments: qaComments || 'Control de calidad aprobado desde el tablero Kanban'
+        comments: qaComments || 'Control de calidad aprobado desde el tablero',
       })
-
       await updateBravoOrderStatus(qaModalOrder.id, {
         new_status: 'listo',
-        note: 'Control de calidad aprobado y orden marcada como Lista'
+        note: 'Control de calidad aprobado y orden marcada como Lista',
+        notify_whatsapp: true,
       })
-
       setQaModalOrder(null)
       await fetchData(false)
     } catch (err) {
       console.error(err)
-      alert(err.response?.data?.detail || 'Error al guardar el control de calidad.')
+      setActionError(err.response?.data?.detail || 'Error al guardar el control de calidad.')
     } finally {
       setQaSubmitting(false)
     }
@@ -232,7 +223,7 @@ export default function BravoDashboardPage() {
 
     const targetId = deliveryModalOrder.id
     const previousOrders = [...orders]
-    setOrders(prev => prev.map(o => o.id === targetId ? { ...o, status: 'entregado' } : o))
+    setOrders((prev) => prev.map((o) => (o.id === targetId ? { ...o, status: 'entregado' } : o)))
     setDeliveryModalOrder(null)
 
     try {
@@ -241,7 +232,7 @@ export default function BravoDashboardPage() {
         new_status: 'entregado',
         note: 'Pedido entregado y saldo cancelado en caja taller.',
         payment_amount: balance,
-        payment_method: paymentMethod
+        payment_method: paymentMethod,
       })
       await fetchData(false)
     } catch (err) {
@@ -255,257 +246,286 @@ export default function BravoDashboardPage() {
 
   const today = new Date()
   today.setHours(0, 0, 0, 0)
-  const overdueOrders = activeOrders.filter(o => {
+  const overdueOrders = activeOrders.filter((o) => {
     if (!o.estimated_delivery) return false
-    const del = new Date(o.estimated_delivery + 'T00:00:00')
+    const del = new Date(`${o.estimated_delivery}T00:00:00`)
     return del < today
   })
 
   const stats = [
     {
-      label: 'En Taller (Activos)',
+      label: 'En Taller',
       value: activeOrders.length,
-      icon: Sparkles,
-      color: 'text-amber-400',
-      bg: 'bg-zinc-900/70 border-amber-500/20 hover:border-amber-500/40',
-      desc: 'En diseño o máquinas'
+      sub: 'Órdenes activas hoy',
+      icon: Layers,
+      accent: 'text-[#e0b45a]',
+      highlight: false,
     },
     {
-      label: 'Catálogo Base',
-      value: productsCount,
-      icon: Package,
-      color: 'text-cyan-400',
-      bg: 'bg-zinc-900/70 border-cyan-500/20 hover:border-cyan-500/40',
-      desc: 'Prendas e insumos'
+      label: 'Por Aprobar',
+      value: pendingApprovalsCount,
+      sub: pendingApprovalsCount > 0 ? 'Pendientes de cotizar' : 'Bandeja al día',
+      icon: ClipboardCheck,
+      accent: pendingApprovalsCount > 0 ? 'text-amber-300' : 'text-[#8e95a2]',
+      highlight: pendingApprovalsCount > 0 ? 'amber' : false,
+      onClick: () => navigate('/bravo/approvals'),
     },
     {
-      label: 'Completados',
+      label: 'Entregados',
       value: counts.by_status?.entregado || 0,
+      sub: `${productsCount} ítems en catálogo`,
       icon: CheckCircle2,
-      color: 'text-emerald-400',
-      bg: 'bg-zinc-900/70 border-emerald-500/20 hover:border-emerald-500/40',
-      desc: 'Histórico entregados'
+      accent: 'text-emerald-400',
+      highlight: false,
     },
     {
-      label: 'Urgentes / Atrasados',
+      label: 'Atrasados',
       value: overdueOrders.length,
-      icon: overdueOrders.length > 0 ? Flame : Clock,
-      color: overdueOrders.length > 0 ? 'text-rose-400' : 'text-zinc-500',
-      bg: overdueOrders.length > 0
-        ? 'bg-rose-950/30 border-rose-500/40 shadow-lg shadow-rose-950/20 animate-pulse'
-        : 'bg-zinc-900/70 border-zinc-800 hover:border-zinc-700',
-      desc: overdueOrders.length > 0 ? '¡Atención inmediata!' : 'Al día con las fechas'
+      sub: overdueOrders.length > 0 ? 'Requieren prioridad' : 'Todas las fechas al día',
+      icon: overdueOrders.length > 0 ? AlertTriangle : Clock,
+      accent: overdueOrders.length > 0 ? 'text-rose-400' : 'text-[#8e95a2]',
+      highlight: overdueOrders.length > 0 ? 'rose' : false,
     },
   ]
 
   return (
-    <div className="space-y-8 relative pb-16 text-left">
+    <div className="max-w-[1440px] mx-auto space-y-6 pb-16 text-left">
       <BravoBackground />
 
-      <div className="absolute top-0 right-1/4 w-96 h-96 bg-amber-500/5 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute top-1/2 left-10 w-96 h-96 bg-cyan-500/5 rounded-full blur-3xl pointer-events-none" />
-
-      {/* Banner Principal de Bravo Taller */}
-      <motion.div
-        initial={{ opacity: 0, y: 15 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="relative bg-gradient-to-r from-zinc-900/90 via-[#13131d]/90 to-zinc-900/90 border border-amber-500/20 p-6 rounded-3xl shadow-2xl overflow-hidden flex flex-col md:flex-row items-center justify-between gap-6 backdrop-blur-xl"
-      >
-        <div className="flex flex-col md:flex-row items-center gap-5 relative z-10">
-          <div className="relative">
-            <img
-              src="/logo-bravo.jpg"
-              alt="Logo Bravo"
-              className="w-18 h-18 rounded-2xl object-cover border-2 border-amber-400/40 shadow-lg shadow-amber-500/10"
-              onError={(e) => {
-                e.target.onerror = null
-                e.target.src = 'https://images.unsplash.com/photo-1513542789411-b6a5d4f31634?q=80&w=250&auto=format&fit=crop'
-              }}
-            />
-            <span className="absolute -bottom-1.5 -right-1.5 w-4 h-4 bg-emerald-500 border-2 border-black rounded-full shadow-sm animate-pulse" />
+      {/* Encabezado ejecutivo limpio */}
+      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-white/[0.07]">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2.5 text-xs text-[#949ba8]">
+            <span className="inline-flex items-center gap-1.5 font-medium text-emerald-400">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              Taller Quillota
+            </span>
+            <span className="text-white/15">·</span>
+            <span className="capitalize">
+              {new Date().toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' })}
+            </span>
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase font-mono tracking-widest bg-amber-500/15 border border-amber-500/30 text-amber-300">
-                Taller Quillota · En Vivo
-              </span>
-              <span className="text-[10px] text-zinc-500 font-mono">
-                {new Date().toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'short' })}
-              </span>
-            </div>
-            <h2 className="text-xl md:text-2xl font-black text-white mt-1 font-mono tracking-tight flex items-center gap-2">
-              Personalizaciones Bravo
-            </h2>
-            <p className="text-zinc-400 text-xs mt-1 max-w-xl">
-              Panel de control y flujo de producción en vivo. Estampados, sublimación, vinilo textil y DTF.
-            </p>
-          </div>
+          <h1 className="text-2xl md:text-[26px] font-bold text-[#f3f4f6] tracking-tight">
+            Panel de Producción
+          </h1>
         </div>
 
-        <div className="flex items-center gap-3 relative z-10 shrink-0 w-full md:w-auto justify-end">
+        <div className="flex items-center gap-2.5 shrink-0">
           <button
-            onClick={() => navigate('/bravo/orders/new')}
-            className="px-5 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-black font-black text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-lg shadow-amber-500/20 active:scale-95 flex items-center gap-1.5"
-          >
-            <Sparkles size={14} />
-            <span>Nuevo Pedido</span>
-          </button>
-          <button
+            type="button"
             onClick={() => navigate('/bravo/cash-register')}
-            className="px-4 py-2.5 bg-zinc-800/80 border border-zinc-700/60 hover:bg-zinc-700 text-zinc-200 font-bold text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-sm hover:text-white flex items-center gap-1.5"
+            className="h-9 px-3.5 rounded-lg bg-[#14171d] hover:bg-[#191d25] border border-white/[0.09] text-[#d6dbe3] hover:text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <DollarSign size={14} className="text-emerald-400" />
             <span>Caja Chica</span>
           </button>
+
           <button
+            type="button"
             onClick={() => fetchData(false)}
-            className="p-2.5 bg-zinc-800/80 border border-zinc-700/60 hover:bg-zinc-700 text-zinc-400 hover:text-white rounded-xl transition-all cursor-pointer"
-            title="Refrescar datos"
+            className="h-9 w-9 rounded-lg bg-[#14171d] hover:bg-[#191d25] border border-white/[0.09] text-[#949ba8] hover:text-white inline-flex items-center justify-center transition-colors cursor-pointer"
+            title="Actualizar tablero"
+            aria-label="Actualizar tablero"
           >
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           </button>
-        </div>
-      </motion.div>
 
-      {/* Tarjetas de Métricas Rápidas */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        {stats.map((stat, i) => (
-          <motion.div
-            key={stat.label}
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: i * 0.05 }}
-            className={`border p-4 rounded-2xl flex items-center justify-between backdrop-blur-md transition-all duration-300 hover:shadow-xl ${stat.bg}`}
+          <button
+            type="button"
+            onClick={() => navigate('/bravo/orders/new')}
+            className="h-9 px-4 rounded-lg bg-[#e0b45a] hover:bg-[#ecc676] text-[#0b0c0f] text-xs font-semibold inline-flex items-center gap-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] transition-colors cursor-pointer"
           >
+            <Plus size={15} strokeWidth={2.4} />
+            <span>Nuevo Pedido</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Fila de KPIs sobrios */}
+      <section aria-label="Resumen operativo" className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        {stats.map((stat) => {
+          const Icon = stat.icon
+          const borderStyle =
+            stat.highlight === 'rose'
+              ? 'border-rose-500/35 bg-rose-500/[0.04]'
+              : stat.highlight === 'amber'
+                ? 'border-[#e0b45a]/35 bg-[#e0b45a]/[0.05] hover:border-[#e0b45a]/55 cursor-pointer'
+                : 'border-white/[0.075] bg-[#14171d]'
+
+          return (
+            <div
+              key={stat.label}
+              onClick={stat.onClick}
+              role={stat.onClick ? 'button' : undefined}
+              tabIndex={stat.onClick ? 0 : undefined}
+              onKeyDown={(e) => {
+                if (stat.onClick && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault()
+                  stat.onClick()
+                }
+              }}
+              className={`rounded-xl border p-4 flex items-start justify-between gap-3 transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] ${borderStyle}`}
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-[#949ba8]">{stat.label}</p>
+                <p className="text-[28px] leading-none font-bold text-[#f3f4f6] mt-2 font-mono bravo-tabular">
+                  {stat.value}
+                </p>
+                <p className="text-[11px] text-[#7a8290] mt-2 truncate">{stat.sub}</p>
+              </div>
+              <div className="w-9 h-9 rounded-lg bg-white/[0.035] border border-white/[0.06] flex items-center justify-center shrink-0">
+                <Icon size={17} className={stat.accent} />
+              </div>
+            </div>
+          )
+        })}
+      </section>
+
+      {/* Franja destacada de Por Aprobar */}
+      {pendingApprovalsCount > 0 && (
+        <div className="rounded-xl border border-[#e0b45a]/30 bg-[#171510] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-[#e0b45a]/15 border border-[#e0b45a]/30 flex items-center justify-center text-[#e0b45a] shrink-0">
+              <ClipboardCheck size={16} />
+            </div>
             <div>
-              <p className="text-zinc-400 text-[10px] font-bold uppercase tracking-wider font-mono">
-                {stat.label}
+              <p className="text-sm font-semibold text-[#f3f4f6]">
+                {pendingApprovalsCount}{' '}
+                {pendingApprovalsCount === 1
+                  ? 'solicitud esperando aprobación y precio'
+                  : 'solicitudes esperando aprobación y precio'}
               </p>
-              <p className="text-2xl font-black text-white mt-1 font-mono tracking-tight">{stat.value}</p>
-              <p className="text-[10px] text-zinc-500 mt-0.5">{stat.desc}</p>
-            </div>
-            <div className="p-3 rounded-xl bg-black/40 border border-white/5 shadow-inner">
-              <stat.icon size={20} className={stat.color} />
-            </div>
-          </motion.div>
-        ))}
-      </div>
-
-      {/* TABLERO KANBAN DE PROCESOS */}
-      <div className="space-y-4 relative z-10">
-        <div className="bg-zinc-900/80 border border-zinc-800/90 rounded-3xl p-5 shadow-2xl backdrop-blur-md space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800/80 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shadow-inner">
-                <Palette size={18} />
-              </div>
-              <div>
-                <h3 className="font-mono font-black text-sm md:text-base tracking-wider text-white uppercase flex items-center gap-2">
-                  Flujo de Producción de Taller
-                </h3>
-                <p className="text-xs text-zinc-400 mt-0.5">Control visual por etapas desde el diseño hasta la entrega final.</p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => navigate('/bravo/orders')}
-                className="text-xs font-mono font-bold text-amber-400 hover:text-amber-300 flex items-center gap-1.5 transition-colors cursor-pointer bg-amber-400/10 px-3 py-1.5 rounded-xl border border-amber-400/20 hover:border-amber-400/40"
-              >
-                <span>Ver Lista Completa</span>
-                <ArrowRight size={13} />
-              </button>
+              <p className="text-xs text-[#a49c8c]">
+                Están separadas del taller para que revises el diseño, asignes insumos y envíes el costo por WhatsApp.
+              </p>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={() => navigate('/bravo/approvals')}
+            className="h-9 px-4 rounded-lg bg-[#e0b45a] hover:bg-[#ecc676] text-[#0b0c0f] text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+          >
+            <span>Revisar Por Aprobar</span>
+            <ArrowRight size={14} />
+          </button>
+        </div>
+      )}
 
-          <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-            <div className="relative flex-1 max-w-lg">
-              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
-              <input
-                type="text"
-                placeholder="Buscar por N° orden, cliente, diseño, prenda o detalle..."
-                value={kanbanSearch}
-                onChange={e => setKanbanSearch(e.target.value)}
-                className="w-full bg-black/40 border border-zinc-800 hover:border-amber-500/40 focus:border-amber-500/70 rounded-2xl pl-10 pr-8 py-2.5 text-xs text-white placeholder:text-zinc-600 focus:outline-none transition-all"
-              />
-              {kanbanSearch && (
-                <button onClick={() => setKanbanSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white">
-                  <X size={13} />
-                </button>
-              )}
-            </div>
+      {/* Barra de búsqueda y filtros */}
+      <section className="space-y-4">
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-md">
+            <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6e7684]" />
+            <input
+              type="text"
+              placeholder="Buscar orden, cliente o producto..."
+              value={kanbanSearch}
+              onChange={(e) => setKanbanSearch(e.target.value)}
+              className="w-full h-9 bg-[#14171d] border border-white/[0.08] hover:border-white/[0.15] rounded-lg pl-9 pr-8 text-xs text-[#f3f4f6] placeholder:text-[#6e7684]"
+            />
+            {kanbanSearch && (
+              <button
+                type="button"
+                onClick={() => setKanbanSearch('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6e7684] hover:text-white cursor-pointer"
+                aria-label="Limpiar búsqueda"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
 
-            <div className="flex flex-wrap gap-1.5 items-center">
-              <span className="text-[10px] font-mono text-zinc-500 uppercase tracking-widest font-bold mr-1">Técnica:</span>
+          <div className="flex flex-wrap items-center gap-2 justify-between lg:justify-end">
+            <div className="inline-flex items-center p-1 rounded-lg bg-[#0f1116] border border-white/[0.07] gap-0.5">
               {[
                 { key: 'all', label: 'Todas' },
                 { key: 'dtf_textil', label: 'DTF Textil' },
                 { key: 'sublimacion', label: 'Sublimación' },
                 { key: 'vinilo', label: 'Vinilo' },
                 { key: 'dtf_uv', label: 'DTF UV' },
-              ].map(t => (
+              ].map((t) => (
                 <button
                   key={t.key}
+                  type="button"
                   onClick={() => setTechniqueFilter(t.key)}
-                  className={`px-3 py-1.5 rounded-xl text-[10px] font-mono font-bold uppercase transition-all border cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                     techniqueFilter === t.key
-                      ? 'bg-amber-400 text-black border-amber-400 shadow-md shadow-amber-400/20 font-black'
-                      : 'bg-zinc-950/80 border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
+                      ? 'bg-white/[0.10] text-white'
+                      : 'text-[#8e95a2] hover:text-[#d6dbe3]'
                   }`}
                 >
                   {t.label}
                 </button>
               ))}
             </div>
+
+            <button
+              type="button"
+              onClick={() => navigate('/bravo/orders')}
+              className="h-9 px-3 rounded-lg bg-[#14171d] hover:bg-[#191d25] border border-white/[0.08] text-xs font-medium text-[#b8bec9] hover:text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <span>Ver todas</span>
+              <ArrowRight size={13} />
+            </button>
           </div>
         </div>
 
         {actionError && (
-          <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="p-4 bg-rose-950/50 border border-rose-500/50 text-rose-300 rounded-2xl text-xs font-bold flex items-center gap-2.5 shadow-lg">
-            <AlertCircle size={16} />
-            {actionError}
-          </motion.div>
+          <div className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/35 text-rose-200 text-xs font-medium flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2">
+              <AlertCircle size={15} className="text-rose-400 shrink-0" />
+              {actionError}
+            </span>
+            <button type="button" onClick={() => setActionError('')} className="text-rose-300 hover:text-white cursor-pointer">
+              <X size={14} />
+            </button>
+          </div>
         )}
 
+        {/* Tablero Kanban de 3 columnas sobrias */}
         {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 min-h-[480px]">
-            {[1, 2, 3, 4].map(idx => (
-              <div key={idx} className="bg-zinc-900/40 border border-zinc-800/60 rounded-3xl animate-pulse h-96" />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 min-h-[460px]">
+            {[1, 2, 3].map((idx) => (
+              <div key={idx} className="rounded-2xl bg-[#0f1116] border border-white/[0.06] animate-pulse h-96" />
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-start">
-            {KANBAN_COLUMNS.map(col => {
-              const colOrders = filteredActiveOrders.filter(o => col.statuses.includes(o.status))
-              const ColIcon = col.icon
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
+            {KANBAN_COLUMNS.map((col) => {
+              const colOrders = filteredActiveOrders.filter((o) => col.statuses.includes(o.status))
 
               return (
                 <div
                   key={col.id}
-                  className={`bg-[#0a0a10] border ${col.borderClass} rounded-3xl p-3.5 flex flex-col min-h-[500px] shadow-2xl backdrop-blur-md relative overflow-hidden`}
+                  className="rounded-2xl bg-[#0f1116] border border-white/[0.07] p-3 flex flex-col min-h-[480px]"
                 >
-                  <div className={`p-3 rounded-2xl border bg-gradient-to-b ${col.headerGlow} ${col.borderClass} mb-3 flex items-center justify-between shadow-lg`}>
-                    <div className="flex items-center gap-2">
-                      <div className="p-1.5 rounded-lg bg-black/40 border border-white/10" style={{ color: col.accentColor }}>
-                        <ColIcon size={14} />
+                  <div className="px-2 py-2 mb-2.5 flex items-center justify-between border-b border-white/[0.06]">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: col.dotColor }}
+                      />
+                      <div className="min-w-0">
+                        <h2 className="text-[13px] font-semibold text-[#f3f4f6] leading-tight truncate">
+                          {col.title}
+                        </h2>
+                        <p className="text-[11px] text-[#6e7684] truncate">{col.subtitle}</p>
                       </div>
-                      <span className="font-mono text-xs font-black text-white tracking-wide">{col.title}</span>
                     </div>
-                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono font-black border ${col.badgeClass}`}>
+                    <span className="px-2 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.07] font-mono text-xs font-medium text-[#b8bec9]">
                       {colOrders.length}
                     </span>
                   </div>
 
-                  <div className="space-y-3 flex-1 overflow-y-auto max-h-[640px] pr-1 bravo-scrollbar">
+                  <div className="space-y-2.5 flex-1 overflow-y-auto max-h-[650px] pr-0.5 bravo-scrollbar">
                     <AnimatePresence initial={false}>
                       {colOrders.length === 0 ? (
-                        <div className="h-40 border border-dashed border-zinc-800/80 rounded-2xl flex flex-col items-center justify-center text-center p-4 my-auto bg-black/20">
-                          <Layers size={22} className="text-zinc-700 mb-2" />
-                          <p className="text-[11px] text-zinc-500 font-mono font-bold uppercase tracking-wider">Sin órdenes activas</p>
-                          <p className="text-[10px] text-zinc-600 mt-0.5">Esta etapa está libre</p>
+                        <div className="h-36 border border-dashed border-white/[0.07] rounded-xl flex flex-col items-center justify-center text-center p-4 bg-white/[0.01]">
+                          <Package size={18} className="text-[#4a5160] mb-1.5" />
+                          <p className="text-xs font-medium text-[#6e7684]">Sin órdenes en esta etapa</p>
                         </div>
                       ) : (
-                        colOrders.map(order => {
+                        colOrders.map((order) => {
                           const total = parseFloat(order.repair_cost || 0)
                           const deposit = parseFloat(order.deposit || 0)
                           const balance = Math.max(0, total - deposit)
@@ -514,110 +534,132 @@ export default function BravoDashboardPage() {
 
                           let urgency = 'normal'
                           let urgencyLabel = ''
-                          let urgencyChipClass = 'text-zinc-400 bg-zinc-900 border-zinc-800'
-                          let cardBorder = 'border-zinc-800/80 hover:border-amber-400/50'
+                          let urgencyChipClass = 'text-[#949ba8] bg-white/[0.04] border-white/[0.08]'
 
                           if (order.estimated_delivery) {
                             const todayMs = new Date().setHours(0, 0, 0, 0)
-                            const delMs = new Date(order.estimated_delivery + 'T00:00:00').getTime()
+                            const delMs = new Date(`${order.estimated_delivery}T00:00:00`).getTime()
                             const diffDays = Math.ceil((delMs - todayMs) / (1000 * 60 * 60 * 24))
 
                             if (diffDays < 0) {
                               urgency = 'overdue'
                               urgencyLabel = `Atrasado ${Math.abs(diffDays)}d`
-                              urgencyChipClass = 'text-rose-300 bg-rose-950/60 border-rose-500/50 font-black animate-pulse'
-                              cardBorder = 'border-rose-500/50 bg-gradient-to-b from-rose-950/20 to-[#0e0e16] shadow-lg shadow-rose-950/30'
+                              urgencyChipClass = 'text-rose-300 bg-rose-500/12 border-rose-500/30 font-medium'
                             } else if (diffDays === 0) {
                               urgency = 'today'
-                              urgencyLabel = '¡Entrega Hoy!'
-                              urgencyChipClass = 'text-amber-300 bg-amber-950/60 border-amber-500/50 font-black'
-                              cardBorder = 'border-amber-500/50 bg-gradient-to-b from-amber-950/20 to-[#0e0e16]'
+                              urgencyLabel = 'Entrega hoy'
+                              urgencyChipClass = 'text-amber-300 bg-amber-500/12 border-amber-400/30 font-medium'
                             } else if (diffDays <= 2) {
                               urgency = 'soon'
-                              urgencyLabel = `En ${diffDays} días`
-                              urgencyChipClass = 'text-amber-400/90 bg-amber-950/30 border-amber-500/30 font-bold'
+                              urgencyLabel = `En ${diffDays}d`
+                              urgencyChipClass = 'text-amber-200/90 bg-amber-500/10 border-amber-400/20'
                             } else {
-                              urgencyLabel = new Date(order.estimated_delivery + 'T00:00:00').toLocaleDateString('es-CL', { day: '2-digit', month: 'short' })
+                              urgencyLabel = new Date(`${order.estimated_delivery}T00:00:00`).toLocaleDateString('es-CL', {
+                                day: '2-digit',
+                                month: 'short',
+                              })
                             }
                           }
 
-                          const techClass = TECHNIQUE_COLORS[order.print_technique?.toLowerCase()] || 'bg-zinc-800 text-zinc-300 border-zinc-700'
+                          const techClass =
+                            TECHNIQUE_PILLS[order.print_technique?.toLowerCase()] ||
+                            'bg-white/[0.05] text-[#949ba8] border-white/[0.08]'
 
                           return (
-                            <motion.div
+                            <motion.article
                               layoutId={`card-${order.id}`}
                               key={order.id}
-                              initial={{ opacity: 0, scale: 0.95 }}
-                              animate={{ opacity: 1, scale: 1 }}
-                              exit={{ opacity: 0, scale: 0.95 }}
-                              transition={{ duration: 0.16 }}
-                              className={`bg-[#0f0f18] border rounded-2xl p-3.5 space-y-3 shadow-xl transition-all duration-300 cursor-pointer group relative overflow-hidden ${cardBorder} hover:shadow-2xl hover:-translate-y-0.5`}
+                              initial={{ opacity: 0, y: 6 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, scale: 0.98 }}
+                              transition={{ duration: 0.15 }}
                               onClick={() => navigate(`/bravo/orders/${order.id || order.order_number}`)}
+                              className={`rounded-xl bg-[#14171d] hover:bg-[#181c24] border p-3.5 space-y-3 cursor-pointer transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.035)] ${
+                                urgency === 'overdue'
+                                  ? 'border-rose-500/35 hover:border-rose-400/55'
+                                  : 'border-white/[0.075] hover:border-white/[0.16]'
+                              }`}
                             >
-                              <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-amber-400/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-
                               {order.design_file_url && (
-                                <div className="w-full h-28 rounded-xl overflow-hidden border border-zinc-800/80 relative shrink-0 bg-black flex items-center justify-center group/img">
+                                <div className="w-full h-28 rounded-lg overflow-hidden border border-white/[0.07] relative bg-[#0b0c0f]">
                                   <img
-                                    src={order.design_file_url.startsWith('http') ? order.design_file_url : `${api.defaults.baseURL}${order.design_file_url}`}
-                                    alt="Boceto de diseño"
-                                    className="w-full h-full object-cover opacity-85 group-hover/img:opacity-100 group-hover/img:scale-105 transition-all duration-300"
+                                    src={
+                                      order.design_file_url.startsWith('http')
+                                        ? order.design_file_url
+                                        : `${api.defaults.baseURL}${order.design_file_url}`
+                                    }
+                                    alt="Diseño adjunto"
+                                    className="w-full h-full object-cover"
                                   />
-                                  <div className="absolute top-2 right-2 bg-black/80 backdrop-blur-md px-2 py-0.5 rounded-lg border border-white/10 flex items-center gap-1">
-                                    <ImageIcon size={10} className="text-amber-400" />
-                                    <span className="text-[8px] font-black text-amber-300 uppercase font-mono tracking-wider">Diseño</span>
-                                  </div>
+                                  <span className="absolute top-2 right-2 bg-[#0b0c0f]/80 px-2 py-0.5 rounded-md border border-white/10 inline-flex items-center gap-1 text-[10px] font-medium text-[#e0b45a]">
+                                    <ImageIcon size={10} /> Diseño
+                                  </span>
                                 </div>
                               )}
 
+                              {/* Fila superior: código + etiquetas */}
                               <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-xs font-black font-mono text-amber-400 uppercase tracking-wide bg-amber-400/10 px-2 py-0.5 rounded-lg border border-amber-400/30">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-mono text-xs font-semibold text-[#e0b45a]">
                                     {order.order_number}
                                   </span>
+                                  {Array.isArray(order.items) && order.items.length > 1 && (
+                                    <span className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[10px] font-medium text-[#d6dbe3]">
+                                      {order.items.length} objetos
+                                    </span>
+                                  )}
+                                  {order.status === 'esperando_repuesto' && (
+                                    <span className="px-1.5 py-0.5 rounded bg-orange-500/15 border border-orange-400/30 text-[10px] font-medium text-orange-300">
+                                      Falta insumo
+                                    </span>
+                                  )}
                                 </div>
+
                                 {order.print_technique && (
-                                  <span className={`text-[9px] font-black px-2 py-0.5 rounded-md uppercase font-mono border ${techClass}`}>
+                                  <span className={`px-2 py-0.5 rounded-md text-[10px] font-medium border capitalize ${techClass}`}>
                                     {order.print_technique.replace('_', ' ')}
                                   </span>
                                 )}
                               </div>
 
-                              <div className="space-y-1.5">
-                                <h4 className="text-xs font-black text-white leading-snug truncate">
-                                  {order.model || order.device_type || 'Personalización'}
-                                </h4>
-
-                                <div className="flex items-center justify-between text-[11px] text-zinc-400 truncate font-mono">
-                                  <span className="truncate">{order.device_type} {order.brand ? `· ${order.brand}` : ''}</span>
-                                </div>
-
-                                <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-zinc-800/80">
-                                  <div className="flex items-center gap-1 text-[11px] text-zinc-300 truncate">
-                                    <User size={11} className="text-zinc-500 shrink-0" />
-                                    <span className="truncate font-semibold">{order.client?.name || 'Cliente general'}</span>
-                                  </div>
-
-                                  {order.client?.phone && (
-                                    <div onClick={e => e.stopPropagation()}>
-                                      <WhatsAppButton client={order.client} repair={order} isBravo={true} />
-                                    </div>
-                                  )}
-                                </div>
+                              {/* Título y cliente */}
+                              <div className="space-y-1">
+                                <h3 className="text-[13px] font-semibold text-[#f3f4f6] leading-snug truncate">
+                                  {order.device_type || order.model || 'Personalización'}
+                                </h3>
+                                <p className="text-xs text-[#8e95a2] truncate">
+                                  {order.model}
+                                  {order.brand && order.brand !== 'Personalizado' && order.brand !== 'Pedido Multi-Objeto'
+                                    ? ` · ${order.brand}`
+                                    : ''}
+                                </p>
                               </div>
 
+                              <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
+                                <div className="flex items-center gap-1.5 text-xs text-[#c5cbd6] min-w-0">
+                                  <User size={13} className="text-[#6e7684] shrink-0" />
+                                  <span className="truncate font-medium">{order.client?.name || 'Cliente'}</span>
+                                </div>
+                                {order.client?.phone && (
+                                  <div onClick={(e) => e.stopPropagation()}>
+                                    <WhatsAppButton client={order.client} repair={order} isBravo={true} />
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Progreso de pago */}
                               {total > 0 && (
-                                <div className="space-y-1 bg-black/50 p-2 rounded-xl border border-white/5">
-                                  <div className="flex items-center justify-between text-[9px] font-mono">
-                                    <span className="text-zinc-400 font-medium">Total: ${total.toLocaleString('es-CL')}</span>
-                                    <span className={fullyPaid ? 'text-emerald-400 font-black' : 'text-amber-400 font-bold'}>
-                                      {fullyPaid ? '✓ 100% Pagado' : `$${balance.toLocaleString('es-CL')} pend.`}
+                                <div className="space-y-1.5">
+                                  <div className="flex items-center justify-between text-[11px] font-mono">
+                                    <span className="text-[#8e95a2]">${total.toLocaleString('es-CL')}</span>
+                                    <span className={fullyPaid ? 'text-emerald-400 font-medium' : 'text-[#e0b45a]'}>
+                                      {fullyPaid ? 'Pagado' : `Saldo $${balance.toLocaleString('es-CL')}`}
                                     </span>
                                   </div>
-                                  <div className="w-full h-1.5 bg-zinc-900 rounded-full overflow-hidden border border-white/5">
+                                  <div className="w-full h-1 bg-white/[0.06] rounded-full overflow-hidden">
                                     <div
-                                      className={`h-full rounded-full transition-all duration-500 ${
-                                        fullyPaid ? 'bg-emerald-500' : paidPct > 50 ? 'bg-amber-400' : 'bg-orange-500'
+                                      className={`h-full rounded-full transition-all duration-300 ${
+                                        fullyPaid ? 'bg-emerald-400' : 'bg-[#e0b45a]'
                                       }`}
                                       style={{ width: `${paidPct}%` }}
                                     />
@@ -625,114 +667,135 @@ export default function BravoDashboardPage() {
                                 </div>
                               )}
 
-                              <div className="flex items-center justify-between pt-2 border-t border-zinc-800/80 gap-2">
+                              {/* Pie: fecha + acciones */}
+                              <div className="flex items-center justify-between pt-2 border-t border-white/[0.06] gap-2">
                                 {order.estimated_delivery ? (
-                                  <span className={`text-[9px] font-mono px-2 py-0.5 rounded-lg border flex items-center gap-1 ${urgencyChipClass}`}>
-                                    {urgency === 'overdue' ? <AlertTriangle size={10} /> : <CalendarIcon size={10} />}
+                                  <span className={`px-2 py-0.5 rounded-md text-[11px] border inline-flex items-center gap-1 ${urgencyChipClass}`}>
+                                    {urgency === 'overdue' ? <AlertTriangle size={11} /> : <CalendarIcon size={11} />}
                                     <span>{urgencyLabel}</span>
                                   </span>
                                 ) : (
-                                  <span className="text-[9px] text-zinc-600 font-mono">Sin fecha</span>
+                                  <span className="text-[11px] text-[#5e6673]">Sin fecha</span>
                                 )}
 
                                 <div className="flex items-center gap-1.5">
                                   <button
                                     type="button"
-                                    onClick={(e) => { e.stopPropagation(); generateBravoClientPDF(order, order.client) }}
-                                    className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white transition-colors cursor-pointer"
-                                    title="Descargar Comprobante PDF"
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      generateBravoClientPDF(order, order.client)
+                                    }}
+                                    className="h-7 w-7 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-[#949ba8] hover:text-white inline-flex items-center justify-center transition-colors cursor-pointer"
+                                    title="Descargar comprobante PDF"
+                                    aria-label="Descargar PDF"
                                   >
-                                    <Download size={11} />
+                                    <Download size={12} />
                                   </button>
 
                                   <button
                                     type="button"
-                                    onClick={(e) => { e.stopPropagation(); handleQuickAdvance(order) }}
-                                    className="h-7 px-2.5 bg-zinc-800 hover:bg-amber-400 text-zinc-200 hover:text-black rounded-xl text-[9px] font-black uppercase tracking-wider flex items-center gap-1 transition-all cursor-pointer border border-zinc-700/80 hover:border-amber-400 hover:shadow-md hover:shadow-amber-400/20 active:scale-95"
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      handleQuickAdvance(order)
+                                    }}
+                                    className="h-7 px-2.5 rounded-lg bg-white/[0.06] hover:bg-[#e0b45a] text-[#e5e7eb] hover:text-[#0b0c0f] border border-white/[0.10] hover:border-[#e0b45a] text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
                                   >
                                     <span>{getNextStageLabel(order)}</span>
-                                    <ChevronRight size={11} />
+                                    <ChevronRight size={12} />
                                   </button>
                                 </div>
                               </div>
-
-                            </motion.div>
+                            </motion.article>
                           )
                         })
                       )}
                     </AnimatePresence>
                   </div>
-
                 </div>
               )
             })}
           </div>
         )}
-      </div>
+      </section>
 
-      {/* Calendario Integrado de Entregas de Taller */}
-      <div className="space-y-4 text-left pt-4">
-        <h3 className="font-bold text-xs tracking-widest text-bravo-text uppercase flex items-center gap-2">
-          <CalendarIcon size={16} className="text-bravo-accent-warm" />
-          Planificación y Entregas del Mes
-        </h3>
-        <div className="bg-bravo-card border border-bravo-border rounded-2xl p-1.5 overflow-hidden shadow-md">
-          <div id="bravo-calendar" aria-label="Calendario de entregas BRAVO"><BravoCalendar /></div>
+      {/* Calendario Integrado */}
+      <section className="space-y-3 pt-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-[#f3f4f6] flex items-center gap-2">
+            <CalendarIcon size={15} className="text-[#e0b45a]" />
+            <span>Planificación de Entregas</span>
+          </h2>
         </div>
-      </div>
+        <div className="rounded-2xl bg-[#14171d] border border-white/[0.075] p-2 overflow-hidden">
+          <div id="bravo-calendar" aria-label="Calendario de entregas BRAVO">
+            <BravoCalendar />
+          </div>
+        </div>
+      </section>
 
-      {/* MODAL DE ENTREGA RÁPIDA CON COBRO EN CAJA */}
+      {/* MODAL DE ENTREGA RÁPIDA CON COBRO */}
       <AnimatePresence>
         {deliveryModalOrder && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.85)' }}>
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs">
             <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
+              initial={{ scale: 0.97, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-[#0e0e18] border border-amber-500/30 p-6 rounded-3xl w-full max-w-md shadow-2xl space-y-5 text-left relative"
+              exit={{ scale: 0.97, opacity: 0 }}
+              transition={{ duration: 0.15 }}
+              className="bg-[#14171d] border border-white/[0.12] p-6 rounded-2xl w-full max-w-md shadow-2xl space-y-5 text-left"
             >
-              <div className="flex justify-between items-center border-b border-zinc-800 pb-4">
+              <div className="flex justify-between items-start border-b border-white/[0.07] pb-4">
                 <div>
-                  <h3 className="font-black text-base text-white uppercase tracking-wider font-mono flex items-center gap-2">
-                    <DollarSign size={18} className="text-emerald-400" />
-                    Cobro & Entrega de Pedido
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    <DollarSign size={17} className="text-emerald-400" />
+                    Cobro y Entrega
                   </h3>
-                  <p className="text-xs text-zinc-400 mt-0.5">Orden #{deliveryModalOrder.order_number}</p>
+                  <p className="text-xs text-[#949ba8] font-mono mt-0.5">
+                    {deliveryModalOrder.order_number} · {deliveryModalOrder.client?.name}
+                  </p>
                 </div>
-                <button onClick={() => setDeliveryModalOrder(null)} className="p-2 hover:bg-white/5 rounded-xl text-zinc-400 hover:text-white">
-                  <X size={18} />
+                <button
+                  type="button"
+                  onClick={() => setDeliveryModalOrder(null)}
+                  className="p-1.5 rounded-lg text-[#949ba8] hover:text-white hover:bg-white/[0.06] cursor-pointer"
+                >
+                  <X size={16} />
                 </button>
               </div>
 
-              <div className="bg-[#12121e] border border-zinc-800/80 p-4 rounded-2xl space-y-2 text-xs font-mono">
-                <div className="flex justify-between text-zinc-400">
-                  <span>Costo Total:</span>
-                  <span className="font-bold text-white">${parseFloat(deliveryModalOrder.repair_cost || 0).toLocaleString('es-CL')}</span>
+              <div className="bg-[#0e1014] border border-white/[0.07] p-4 rounded-xl space-y-2 text-xs font-mono">
+                <div className="flex justify-between text-[#949ba8]">
+                  <span>Total acordado</span>
+                  <span className="text-white font-semibold">
+                    ${parseFloat(deliveryModalOrder.repair_cost || 0).toLocaleString('es-CL')}
+                  </span>
                 </div>
-                <div className="flex justify-between text-zinc-400">
-                  <span>Abono Registrado:</span>
-                  <span className="font-bold text-emerald-400">-${parseFloat(deliveryModalOrder.deposit || 0).toLocaleString('es-CL')}</span>
+                <div className="flex justify-between text-[#949ba8]">
+                  <span>Abono previo</span>
+                  <span className="text-emerald-400">
+                    -${parseFloat(deliveryModalOrder.deposit || 0).toLocaleString('es-CL')}
+                  </span>
                 </div>
-                <div className="flex justify-between border-t border-zinc-800 pt-2 font-bold text-sm">
-                  <span className="text-zinc-300">Saldo Pendiente a Cobrar:</span>
-                  <span className="text-amber-400">
+                <div className="flex justify-between border-t border-white/[0.07] pt-2.5 text-sm font-semibold">
+                  <span className="text-[#d6dbe3]">Saldo a cobrar</span>
+                  <span className="text-[#e0b45a]">
                     ${(parseFloat(deliveryModalOrder.repair_cost || 0) - parseFloat(deliveryModalOrder.deposit || 0)).toLocaleString('es-CL')}
                   </span>
                 </div>
               </div>
 
-              <div className="space-y-4">
+              <div className="space-y-3">
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-mono text-amber-400 block uppercase font-bold tracking-wider">Medio de Pago del Saldo *</label>
+                  <label className="text-xs font-medium text-[#949ba8] block">Medio de pago del saldo</label>
                   <select
                     value={paymentMethod}
-                    onChange={e => setPaymentMethod(e.target.value)}
-                    className="w-full bg-black/60 border border-zinc-800 rounded-xl py-2.5 px-3 text-xs text-white focus:outline-none focus:border-amber-400"
+                    onChange={(e) => setPaymentMethod(e.target.value)}
+                    className="w-full h-10 bg-[#0c0e12] border border-white/[0.10] rounded-lg px-3 text-sm text-white"
                   >
-                    <option value="efectivo">💵 Efectivo</option>
-                    <option value="transferencia">📲 Transferencia Electrónica</option>
-                    <option value="debito">💳 Tarjeta Débito (POS)</option>
-                    <option value="credito">💳 Tarjeta Crédito (POS)</option>
+                    <option value="efectivo">Efectivo</option>
+                    <option value="transferencia">Transferencia Electrónica</option>
+                    <option value="debito">Tarjeta Débito (POS)</option>
+                    <option value="credito">Tarjeta Crédito (POS)</option>
                   </select>
                 </div>
 
@@ -740,9 +803,10 @@ export default function BravoDashboardPage() {
                   type="button"
                   onClick={handleConfirmDelivery}
                   disabled={delivering}
-                  className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs uppercase tracking-wider rounded-2xl transition-all cursor-pointer shadow-lg shadow-emerald-950/40 active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50"
+                  className="w-full h-10 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-[#0b0c0f] font-semibold text-xs inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
-                  <CheckCircle2 size={16} /> Confirmar Cobro y Entregar Pedido
+                  <CheckCircle2 size={15} />
+                  <span>{delivering ? 'Procesando...' : 'Confirmar Cobro y Entregar'}</span>
                 </button>
               </div>
             </motion.div>
@@ -750,66 +814,71 @@ export default function BravoDashboardPage() {
         )}
       </AnimatePresence>
 
-      {/* MODAL CHECKLIST QA CONTROL DE CALIDAD */}
+      {/* MODAL CHECKLIST QA OPCIONAL */}
       <AnimatePresence>
         {qaModalOrder && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.85)' }}>
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs">
             <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
+              initial={{ scale: 0.97, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-[#0e0e18] border border-cyan-500/30 p-6 rounded-3xl w-full max-w-md shadow-2xl space-y-5 text-left relative"
+              exit={{ scale: 0.97, opacity: 0 }}
+              transition={{ duration: 0.15 }}
+              className="bg-[#14171d] border border-white/[0.12] p-6 rounded-2xl w-full max-w-md shadow-2xl space-y-5 text-left"
             >
-              <div className="flex justify-between items-center border-b border-zinc-800 pb-4">
+              <div className="flex justify-between items-start border-b border-white/[0.07] pb-4">
                 <div>
-                  <h3 className="font-black text-base text-white uppercase tracking-wider font-mono flex items-center gap-2">
-                    <ShieldCheck size={18} className="text-cyan-400" />
-                    Control de Calidad (QA)
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    <ShieldCheck size={17} className="text-sky-400" />
+                    Control de Calidad
                   </h3>
-                  <p className="text-xs text-zinc-400 mt-0.5">Orden #{qaModalOrder.order_number} · Verificación previa para pasar a Listo</p>
+                  <p className="text-xs text-[#949ba8] mt-0.5 font-mono">{qaModalOrder.order_number}</p>
                 </div>
-                <button onClick={() => setQaModalOrder(null)} className="p-2 hover:bg-white/5 rounded-xl text-zinc-400 hover:text-white">
-                  <X size={18} />
+                <button
+                  type="button"
+                  onClick={() => setQaModalOrder(null)}
+                  className="p-1.5 rounded-lg text-[#949ba8] hover:text-white hover:bg-white/[0.06] cursor-pointer"
+                >
+                  <X size={16} />
                 </button>
               </div>
 
               <form onSubmit={handleConfirmQA} className="space-y-4">
-                <div className="space-y-2 bg-zinc-950 p-4 border border-zinc-800/80 rounded-2xl">
+                <div className="space-y-1.5 bg-[#0e1014] p-3 border border-white/[0.07] rounded-xl">
                   {[
-                    { key: 'hilos_cortados', label: '✂️ Hilos cortados y terminación limpia' },
-                    { key: 'sin_manchas', label: '🧼 Sin manchas de tinta o manipulación' },
-                    { key: 'curado_temperatura', label: '🔥 Curado y fijado térmico verificado' },
-                    { key: 'empaque_correcto', label: '📦 Empaque y etiqueta listos' },
-                  ].map(item => (
-                    <label key={item.key} className="flex items-center gap-3 cursor-pointer p-2 hover:bg-zinc-900 rounded-xl transition-colors">
+                    { key: 'hilos_cortados', label: 'Hilos cortados y terminación limpia' },
+                    { key: 'sin_manchas', label: 'Sin manchas de tinta o manipulación' },
+                    { key: 'curado_temperatura', label: 'Curado y fijado térmico verificado' },
+                    { key: 'empaque_correcto', label: 'Empaque y etiqueta listos' },
+                  ].map((item) => (
+                    <label
+                      key={item.key}
+                      className="flex items-center gap-2.5 cursor-pointer p-2 hover:bg-white/[0.03] rounded-lg transition-colors"
+                    >
                       <input
                         type="checkbox"
                         checked={qaChecklist[item.key]}
-                        onChange={e => setQaChecklist(prev => ({ ...prev, [item.key]: e.target.checked }))}
-                        className="w-4 h-4 rounded text-cyan-500 focus:ring-cyan-400 bg-zinc-900 border-zinc-700"
+                        onChange={(e) => setQaChecklist((prev) => ({ ...prev, [item.key]: e.target.checked }))}
+                        className="w-4 h-4 rounded bg-[#0c0e12] border-white/20 text-[#e0b45a]"
                       />
-                      <span className="text-xs text-zinc-200 font-medium">{item.label}</span>
+                      <span className="text-xs text-[#d6dbe3]">{item.label}</span>
                     </label>
                   ))}
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-mono text-zinc-400 block uppercase font-bold tracking-wider">Notas u observaciones de taller</label>
-                  <textarea
-                    rows={2}
-                    value={qaComments}
-                    onChange={e => setQaComments(e.target.value)}
-                    placeholder="Ej: Estampado verificado con plancha a 160°C..."
-                    className="w-full bg-black/60 border border-zinc-800 rounded-xl p-3 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-cyan-400"
-                  />
-                </div>
+                <input
+                  type="text"
+                  placeholder="Observación opcional..."
+                  value={qaComments}
+                  onChange={(e) => setQaComments(e.target.value)}
+                  className="w-full h-9 bg-[#0c0e12] border border-white/[0.10] rounded-lg px-3 text-xs text-white"
+                />
 
                 <button
                   type="submit"
                   disabled={qaSubmitting}
-                  className="w-full py-3 bg-cyan-600 hover:bg-cyan-500 text-white font-black text-xs uppercase tracking-wider rounded-2xl transition-all cursor-pointer shadow-lg shadow-cyan-950/40 active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50"
+                  className="w-full h-10 rounded-lg bg-[#e0b45a] hover:bg-[#ecc676] disabled:opacity-50 text-[#0b0c0f] font-semibold text-xs cursor-pointer"
                 >
-                  <CheckCircle2 size={16} /> Aprobar Calidad y Marcar como Listo
+                  {qaSubmitting ? 'Guardando...' : 'Aprobar QA y Marcar Listo'}
                 </button>
               </form>
             </motion.div>

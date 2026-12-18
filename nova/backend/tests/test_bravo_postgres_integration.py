@@ -82,6 +82,7 @@ class BravoPostgresFlowTest(unittest.IsolatedAsyncioTestCase):
             {"catalog_product_id": mug.id, "variant": "Blanco", "quantity": 1},
         ]
         expected_total = Decimal("20500.00")
+        agreed_total = Decimal("18000.00")
 
         async with AsyncClient(
             transport=ASGITransport(app=app),
@@ -125,6 +126,7 @@ class BravoPostgresFlowTest(unittest.IsolatedAsyncioTestCase):
                 "items": quoted_items,
                 "reported_issue": "Impresión frontal con logo de prueba",
                 "expected_total": "20500.00",
+                "agreed_total": str(agreed_total),
                 "deposit": "5000.00",
             }
             wrong_quote = await http_client.post(
@@ -153,7 +155,7 @@ class BravoPostgresFlowTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(stats["workshop"]["in_production"], initial_stats["workshop"]["in_production"] + 1)
             self.assertEqual(stats["open_balance"]["orders"], initial_stats["open_balance"]["orders"] + 1)
             added_balance = Decimal(str(stats["open_balance"]["amount"])) - Decimal(str(initial_stats["open_balance"]["amount"]))
-            self.assertEqual(added_balance, expected_total - Decimal(str(created_response.json()["deposit"] or 0)))
+            self.assertEqual(added_balance, agreed_total - Decimal(str(created_response.json()["deposit"] or 0)))
 
             created = created_response.json()
             order_id = created["id"]
@@ -161,7 +163,7 @@ class BravoPostgresFlowTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(created["system"], "bravo")
             self.assertEqual(len(created["items"]), 2)
             self.assertEqual(
-                Decimal(str(created["repair_cost"])), expected_total
+                Decimal(str(created["repair_cost"])), agreed_total
             )
             self.assertNotIn("device_password", created)
             self.assertNotIn("device_password_encrypted", created)
@@ -178,8 +180,13 @@ class BravoPostgresFlowTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(saved_response.status_code, 200)
             saved = saved_response.json()
             self.assertEqual(Decimal(str(saved["items"][0]["unit_price"])), Decimal("8000.00"))
-            self.assertEqual(Decimal(str(saved["repair_cost"])), expected_total)
+            self.assertEqual(Decimal(str(saved["repair_cost"])), agreed_total)
 
+            revised_total = Decimal("17000.00")
+            revised = await http_client.patch(
+                f"/bravo/orders/{order_id}", json={"repair_cost": str(revised_total)}
+            )
+            self.assertEqual(revised.status_code, 200, revised.text)
             forbidden_edit = await http_client.patch(
                 f"/bravo/orders/{order_id}", json={"repair_cost": "1.00"}
             )
@@ -245,6 +252,7 @@ class BravoPostgresFlowTest(unittest.IsolatedAsyncioTestCase):
                 remaining_supply = await database.get(InventoryItem, supply.id)
                 self.assertEqual(remaining_supply.stock, 1)
                 persisted_order = await database.get(Repair, order_id)
+                self.assertEqual(persisted_order.repair_cost, revised_total)
                 self.assertEqual(persisted_order.system, "bravo")
 
             # Nova usa una secuencia que admite concurrencia y huecos por borrado.
@@ -291,7 +299,7 @@ class BravoPostgresFlowTest(unittest.IsolatedAsyncioTestCase):
             archived_quote = await http_client.post("/bravo/quote", json={"items": quoted_items})
             self.assertEqual(archived_quote.status_code, 422, archived_quote.text)
             archived_order = await http_client.post("/bravo/orders", json={
-                "client_id": created["client_id"], "items": quoted_items, "expected_total": "22500.00",
+                "client_id": created["client_id"], "items": quoted_items, "expected_total": "22500.00", "agreed_total": str(agreed_total),
             })
             self.assertEqual(archived_order.status_code, 422, archived_order.text)
             archived_consumption = await http_client.post(

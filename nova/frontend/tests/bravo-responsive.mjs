@@ -110,7 +110,7 @@ function fakeOrderDetails() {
     accessories: null,
     design_reference: null,
     estimated_delivery: null,
-    repair_cost: latestOrder.expected_total,
+    repair_cost: latestOrder.agreed_total,
     deposit: '5000.00',
     deposit_payment_method: null,
     final_payment_method: null,
@@ -231,7 +231,7 @@ async function prepareScreen(browser, screenWidth, role = 'admin') {
       const archived = requestedUrl.searchParams.get('archived') === 'true'
       const category = requestedUrl.searchParams.get('category')
       const products = inventoryProducts.filter(product =>
-        Boolean(product.archived_at) === archived && (!category || product.category === category)
+        Boolean(product.archived_at) === archived && (!category || category === 'all' || product.category === category)
       )
       await route.fulfill(jsonResponse(products))
       return
@@ -385,6 +385,8 @@ try {
       await page.getByRole('button', { name: /registrar cliente nuevo/i }).click()
       await page.getByPlaceholder('Nombre completo').fill(simulatedClient.name)
       await page.getByPlaceholder('+56 9 1234 5678').fill(simulatedClient.phone)
+      await page.locator('select[required]').first().selectOption('dtf_textil')
+      await page.getByLabel('Precio final acordado', { exact: true }).fill('7000')
       await page.getByRole('button', { name: /^crear orden$/i }).click()
       await page.waitForURL('**/bravo/orders/142')
       assert.equal(submittedOrders.at(-1)?.expected_total, '8000.00')
@@ -410,6 +412,8 @@ try {
       await page.locator('#bravo-qty-1').fill('2')
       await page.locator('#bravo-variant-1').fill('Talla M')
       await page.locator('#bravo-variant-2').fill('Blanco')
+      await page.locator('select[required]').first().selectOption('dtf_textil')
+      await page.getByLabel('Precio final acordado', { exact: true }).fill('19000')
       updatedPoleraPrice = '9000.00'
       const createOrderButton = page.getByRole('button', { name: /^crear orden$/i })
       await createOrderButton.click()
@@ -436,6 +440,7 @@ try {
       }
 
       const latestSubmittedOrder = submittedOrders.at(-1)
+      assert.equal(latestSubmittedOrder?.agreed_total, 19000)
       assert.equal(latestSubmittedOrder?.items.length, 2)
       assert.equal(latestSubmittedOrder?.items[0].quantity, 2)
       assert.equal(latestSubmittedOrder?.items[1].quantity, 1)

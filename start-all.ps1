@@ -72,6 +72,27 @@ if (Test-Path $CloudflaredPath) {
     Write-Host "Aviso: cloudflared.exe no encontrado en la raiz del proyecto." -ForegroundColor DarkYellow
 }
 
+# 5. Puente local de WhatsApp para Bravo (Baileys por QR)
+$EnableWhatsAppBridge = ($env:ENABLE_WHATSAPP_BRIDGE -ne "false")
+$BridgeDir = Join-Path $ProjectRoot "integrations\whatsapp\bridge"
+$BridgeEntry = Join-Path $BridgeDir "index.js"
+if ($EnableWhatsAppBridge -and (Test-Path $BridgeEntry)) {
+    if (Get-Command node -ErrorAction SilentlyContinue) {
+        # Cerrar instancias previas del puente WhatsApp para evitar colision en puerto 8182 y sesion duplicada
+        Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
+            Where-Object { $_.CommandLine -like "*integrations\whatsapp\bridge*index.js*" } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Milliseconds 400
+        Write-Host "5. Iniciando Bot WhatsApp de Bravo (Puente QR)..." -ForegroundColor Green
+        $BridgeCmd = "`$host.ui.RawUI.WindowTitle = '[BRAVO] Bot WhatsApp (QR)'; Set-Location '$BridgeDir'; Start-Sleep -Seconds 3; if (-not (Test-Path 'node_modules')) { npm.cmd install }; node `"$BridgeEntry`""
+        Start-Process powershell.exe -WorkingDirectory "$BridgeDir" -ArgumentList "-ExecutionPolicy", "Bypass", "-NoExit", "-Command", "$BridgeCmd"
+    } else {
+        Write-Host "Aviso: Node.js no encontrado; puente WhatsApp omitido." -ForegroundColor DarkYellow
+    }
+} elseif (-not $EnableWhatsAppBridge) {
+    Write-Host "Aviso: ENABLE_WHATSAPP_BRIDGE=false en .env. Puente WhatsApp omitido." -ForegroundColor DarkYellow
+}
+
 Write-Host "========================================================" -ForegroundColor Cyan
 Write-Host "   Todos los servicios han sido lanzados exitosamente.  " -ForegroundColor Yellow
 Write-Host "========================================================" -ForegroundColor Cyan

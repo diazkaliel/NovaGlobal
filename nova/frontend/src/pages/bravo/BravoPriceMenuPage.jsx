@@ -103,7 +103,7 @@ export default function BravoPriceMenuPage() {
 
   // Estado de edición rápida de precio
   const [editingItemId, setEditingItemId] = useState(null)
-  const [editPriceForm, setEditPriceForm] = useState({ customizationFee: '', totalPrice: '' })
+  const [menuPrice, setMenuPrice] = useState('')
   const [savingId, setSavingId] = useState(null)
   const [feedbackMessage, setFeedbackMessage] = useState(null)
 
@@ -130,7 +130,7 @@ export default function BravoPriceMenuPage() {
     return items.map(item => {
       const menuTitle = item.name
       const costPrice = Number(item.cost_price || 0)
-      const finalPrice = Number(item.sale_price || 0) || costPrice
+      const finalPrice = Number(item.sale_price || 0)
       const customizationFee = finalPrice - costPrice
 
       // Clasificación en familia temática
@@ -172,34 +172,12 @@ export default function BravoPriceMenuPage() {
   // Iniciar edición de precios
   const handleStartEdit = (product) => {
     setEditingItemId(product.id)
-    setEditPriceForm({
-      customizationFee: product.customizationFee.toString(),
-      totalPrice: product.finalPrice.toString()
-    })
-  }
-
-  // Recálculo dinámico al escribir en el cobro de personalización
-  const handleFeeChange = (product, val) => {
-    const feeNum = parseFloat(val) || 0
-    setEditPriceForm({
-      customizationFee: val,
-      totalPrice: (product.costPrice + feeNum).toString()
-    })
-  }
-
-  // Recálculo dinámico al escribir en el precio total
-  const handleTotalChange = (product, val) => {
-    const totalNum = parseFloat(val) || 0
-    const feeNum = Math.max(0, totalNum - product.costPrice)
-    setEditPriceForm({
-      customizationFee: feeNum.toString(),
-      totalPrice: val
-    })
+    setMenuPrice(String(product.finalPrice))
   }
 
   // Guardar en la base de datos (actualiza sale_price del insumo en el backend)
   const handleSavePrice = async (product) => {
-    const numericFinal = parseFloat(editPriceForm.totalPrice)
+    const numericFinal = parseFloat(menuPrice)
     if (isNaN(numericFinal) || numericFinal <= 0) {
       alert('Ingresa un precio total válido mayor a 0.')
       return
@@ -451,25 +429,13 @@ export default function BravoPriceMenuPage() {
                               {isEditing ? (
                                 <div className="flex items-center gap-2 bg-black/60 p-1.5 rounded-xl border border-amber-500/60 shadow-lg">
                                   <div className="text-left font-mono">
-                                    <span className="text-[8px] text-stone-400 block uppercase">Cobro Pers. ($)</span>
-                                    <input
-                                      type="number"
-                                      min="0"
-                                      step="100"
-                                      value={editPriceForm.customizationFee}
-                                      onChange={e => handleFeeChange(product, e.target.value)}
-                                      className="w-20 bg-zinc-900 border border-zinc-700 rounded px-1.5 py-0.5 text-xs font-mono text-amber-400 text-right focus:outline-none"
-                                    />
-                                  </div>
-                                  <span className="text-stone-500 font-bold text-xs mt-3">+</span>
-                                  <div className="text-left font-mono">
                                     <span className="text-[8px] text-stone-400 block uppercase">Total Carta ($)</span>
                                     <input
                                       type="number"
                                       min="0"
                                       step="100"
-                                      value={editPriceForm.totalPrice}
-                                      onChange={e => handleTotalChange(product, e.target.value)}
+                                      value={menuPrice}
+                                      onChange={e => setMenuPrice(e.target.value)}
                                       className="w-22 bg-zinc-900 border border-amber-500 rounded px-1.5 py-0.5 text-xs font-mono text-white text-right focus:outline-none font-bold"
                                     />
                                   </div>

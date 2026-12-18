@@ -22,6 +22,8 @@ from app.models.bravo_order import (
     BravoOrderLine,
 )
 from app.models.idempotency import IdempotencyRecord
+from app.models.whatsapp_session import WhatsAppSession
+from app.models.refresh_token import RefreshToken
 
 __all__ = [
     "User",
@@ -55,4 +57,6 @@ __all__ = [
     "BravoOrderInventory",
     "BravoOrderLine",
     "IdempotencyRecord",
+    "WhatsAppSession",
+    "RefreshToken",
 ]

@@ -19,6 +19,10 @@ export const updateBravoOrderStatus = (orderId, statusOrPayload, note = null) =>
   return api.patch(`/bravo/orders/${orderId}/status`, body)
 }
 export const deleteBravoOrder = (orderId) => api.delete(`/bravo/orders/${orderId}`)
+export const approveBravoOrder = (orderId, payload) =>
+  api.post(`/bravo/orders/${orderId}/approve`, payload)
+export const rejectBravoOrder = (orderId, payload) =>
+  api.post(`/bravo/orders/${orderId}/reject`, payload)
 
 export const getBravoInventoryItems = (params = {}) => api.get('/bravo/inventory', { params })
 export const createBravoInventoryItem = (product) => api.post('/bravo/inventory', product)

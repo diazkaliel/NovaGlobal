@@ -622,6 +622,12 @@ export default function BravoOrderDetailPage() {
     setError('')
     setSaving(true)
 
+    if (repair.items?.length && formData.repair_cost === '') {
+      setError('Ingresa el precio final acordado del pedido.')
+      setSaving(false)
+      return
+    }
+
     const cost = formData.repair_cost === '' ? 0 : parseFloat(formData.repair_cost)
     const dep = formData.deposit === '' ? 0 : parseFloat(formData.deposit)
 
@@ -1090,7 +1096,7 @@ export default function BravoOrderDetailPage() {
             {isEditing ? (
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-[9px] uppercase font-bold text-bravo-text-muted mb-1 block">Precio Total ($)</label>
+                  <label className="text-[9px] uppercase font-bold text-bravo-text-muted mb-1 block">Precio final acordado ($)</label>
                   <input type="number" min="0" value={formData.repair_cost} onChange={e => setFormData({ ...formData, repair_cost: e.target.value })} className="w-full bg-bravo-bg border border-bravo-border/50 hover:border-bravo-accent/30 focus:border-bravo-accent rounded-xl px-2.5 py-1 text-xs text-bravo-text focus:outline-none transition-all" />
                 </div>
                 <div>
@@ -1954,7 +1960,7 @@ export default function BravoOrderDetailPage() {
               {/* Resumen de Costos */}
               <div className="bg-bravo-input border border-bravo-border p-4 rounded-xl space-y-2 text-xs">
                 <div className="flex justify-between">
-                  <span className="text-bravo-text-muted">Costo Total:</span>
+                  <span className="text-bravo-text-muted">Precio final acordado:</span>
                   <span className="font-bold">${parseFloat(repair?.repair_cost || 0).toLocaleString()}</span>
                 </div>
                 <div className="flex justify-between">

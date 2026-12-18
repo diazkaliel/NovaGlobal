@@ -2,9 +2,15 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.database import get_db
-from app.schemas.auth import LoginRequest, TokenResponse
+from app.schemas.auth import LoginRequest, LogoutRequest, RefreshRequest, TokenResponse
 from app.schemas.user import UserCreate, UserAdminCreate, UserResponse
-from app.services.auth_service import register_user, login_user, create_user_by_admin
+from app.services.auth_service import (
+    create_user_by_admin,
+    login_user,
+    refresh_user_session,
+    register_user,
+    revoke_refresh_token,
+)
 from app.core.dependencies import get_current_user, get_current_admin
 from app.models.user import User
 
@@ -39,8 +45,29 @@ async def login(
     data: LoginRequest,
     db: AsyncSession = Depends(get_db)
 ):
-    """Inicio de sesión con emisión de JWT."""
+    """Inicio de sesión con emisión de JWT y refresh token persistente."""
     return await login_user(db, data.email, data.password)
+
+
+@router.post("/refresh", response_model=TokenResponse)
+@router.post("/refresh/", response_model=TokenResponse, include_in_schema=False)
+async def refresh_session(
+    data: RefreshRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Renueva silenciosamente el access_token y rota el refresh_token (sesión deslizante)."""
+    return await refresh_user_session(db, data.refresh_token)
+
+
+@router.post("/logout")
+@router.post("/logout/", include_in_schema=False)
+async def logout(
+    data: LogoutRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Revoca el refresh token actual en base de datos."""
+    await revoke_refresh_token(db, data.refresh_token)
+    return {"status": "logged_out"}
 
 
 @router.get("/me", response_model=UserResponse)

@@ -14,8 +14,7 @@ export function totalCatalogCents(orderLines) {
 }
 
 function resolveUnitPrice(product) {
-  const sale = Number(product.sale_price || 0)
-  return sale > 0 ? sale : Number(product.cost_price || 0)
+  return Number(product.sale_price || 0)
 }
 
 function CatalogResult({ product, onAdd }) {
@@ -51,7 +50,7 @@ export default function BravoCatalogComposer({ orderLines, onChange, disabled = 
     (highest, line) => Math.max(highest, Number(line.local_id) || 0), 0
   ))
   const [searchTerm, setSearchTerm] = useState('')
-  const [categoryFilter, setCategoryFilter] = useState('insumo')
+  const [categoryFilter, setCategoryFilter] = useState('all')
   const [products, setProducts] = useState([])
   const [page, setPage] = useState(0)
   const [hasNextPage, setHasNextPage] = useState(false)
@@ -116,7 +115,7 @@ export default function BravoCatalogComposer({ orderLines, onChange, disabled = 
       <section className="min-w-0 border border-bravo-border bg-bravo-input">
         <div className="p-4 border-b border-bravo-border">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h3 className="font-bold text-sm">01 / Catálogo disponible</h3>
+            <h3 className="font-bold text-sm">01 / Carta de precios</h3>
             <div className="flex items-center gap-1 text-[10px] font-mono">
               {[
                 { id: 'insumo', label: 'Insumos' },
@@ -176,7 +175,7 @@ export default function BravoCatalogComposer({ orderLines, onChange, disabled = 
           ) : hasNextPage ? (
             <button type="button" onClick={() => setPage(currentPage => currentPage + 1)}
               className="text-xs font-bold text-bravo-accent px-3 py-2">Mostrar más insumos</button>
-          ) : <span className="text-[11px] text-bravo-text-muted">Catálogo real: insumos de taller Bravo.</span>}
+          ) : <span className="text-[11px] text-bravo-text-muted">Precios de la carta de BRAVO.</span>}
         </div>
       </section>
 
@@ -241,7 +240,7 @@ export default function BravoCatalogComposer({ orderLines, onChange, disabled = 
         </ol>
         <div className="border-t border-bravo-border p-4 bg-[#211d16] flex items-end justify-between gap-2">
           <div>
-            <span className="block text-[10px] uppercase tracking-widest text-bravo-text-muted">Subtotal del catálogo</span>
+            <span className="block text-[10px] uppercase tracking-widest text-bravo-text-muted">Referencia de la carta</span>
             <span className="block text-[11px] text-bravo-text-muted mt-1">El servidor confirma los precios antes de guardar</span>
           </div>
           <strong className="text-xl font-semibold tabular-nums whitespace-nowrap text-bravo-text">

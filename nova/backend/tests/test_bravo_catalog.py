@@ -23,24 +23,30 @@ class CatalogOrderPayloadTests(unittest.TestCase):
                 {"catalog_product_id": 13, "quantity": 1, "variant": "blanco"},
             ],
             expected_total="15990.00",
+            agreed_total="14000.00",
             deposit="5000.00",
         )
         self.assertIsNone(order.device_type)
         self.assertEqual(len(order.items), 2)
 
-    def test_catalog_order_never_accepts_client_specified_total(self):
+    def test_catalog_order_requires_manual_price(self):
+        with self.assertRaisesRegex(ValueError, "precio final acordado"):
+            BravoOrderCreate(client_id=1, items=[{"catalog_product_id": 12, "quantity": 1}], expected_total=8000)
+
+    def test_catalog_order_rejects_legacy_price_field(self):
         with self.assertRaises(ValueError):
             BravoOrderCreate(
                 client_id=1,
                 items=[{"catalog_product_id": 12, "quantity": 1}],
                 expected_total=10000,
+                agreed_total=7500,
                 repair_cost=1,
             )
 
     def test_catalog_order_requires_displayed_price_confirmation(self):
         with self.assertRaises(ValueError):
             BravoOrderCreate(
-                client_id=1, items=[{"catalog_product_id": 12, "quantity": 1}]
+                client_id=1, items=[{"catalog_product_id": 12, "quantity": 1}], agreed_total=5000
             )
 
     def test_line_validation_rejects_invalid_quantities(self):
@@ -51,6 +57,7 @@ class CatalogOrderPayloadTests(unittest.TestCase):
                         client_id=1,
                         items=[{"catalog_product_id": 12, "quantity": quantity}],
                         expected_total=10000,
+                        agreed_total=9000,
                     )
 
 
@@ -76,6 +83,7 @@ class CatalogQuoteTests(unittest.IsolatedAsyncioTestCase):
                 {"catalog_product_id": 13, "quantity": 1, "variant": "blanco"},
             ],
             expected_total="22480.00",
+            agreed_total="21000.00",
         )
         lines, total = await quote_catalog_items(database, request.items)
         self.assertEqual(total, Decimal("22480.00"))
@@ -85,12 +93,21 @@ class CatalogQuoteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(lines[1].line_total, Decimal("4500.00"))
         self.assertIsNone(lines[0].repair_id)
 
+    async def test_unpriced_supply_does_not_contribute_its_cost(self):
+        database = self.database_with([SimpleNamespace(id=1, name="Base", system="bravo",
+            category="insumo", sale_price=0, cost_price=4500)])
+        lines, reference = await quote_catalog_items(database, [SimpleNamespace(
+            catalog_product_id=1, quantity=2, variant="")])
+        self.assertEqual(reference, 0)
+        self.assertEqual(lines[0].unit_price, 0)
+
     async def test_rejects_missing_or_nova_product(self):
         database = self.database_with([])
         request = BravoOrderCreate(
             client_id=1,
             items=[{"catalog_product_id": 99, "quantity": 1}],
             expected_total=1000,
+            agreed_total=900,
         )
         with self.assertRaises(HTTPException) as failure:
             await quote_catalog_items(database, request.items)
@@ -105,6 +122,7 @@ class CatalogQuoteTests(unittest.IsolatedAsyncioTestCase):
             client_id=1,
             items=[{"catalog_product_id": 12, "quantity": 1}],
             expected_total=5000,
+            agreed_total=4500,
         )
         with self.assertRaises(HTTPException) as failure:
             await quote_catalog_items(database, request.items)

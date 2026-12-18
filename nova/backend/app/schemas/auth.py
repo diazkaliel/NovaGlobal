@@ -16,3 +16,11 @@ class TokenResponse(BaseModel):
 
 class TokenData(BaseModel):
     user_id: int | None = None
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str
+
+
+class LogoutRequest(BaseModel):
+    refresh_token: str | None = None

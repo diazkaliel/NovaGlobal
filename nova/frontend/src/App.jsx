@@ -28,6 +28,7 @@ import BravoProductsPage from './pages/bravo/BravoProductsPage'
 import BravoNewProductPage from './pages/bravo/BravoNewProductPage'
 import BravoNewOrderPage from './pages/bravo/BravoNewOrderPage'
 import BravoOrdersPage from './pages/bravo/BravoOrdersPage'
+import BravoPendingApprovalsPage from './pages/bravo/BravoPendingApprovalsPage'
 import BravoOrderDetailPage from './pages/bravo/BravoOrderDetailPage'
 import BravoClientsPage from './pages/bravo/BravoClientsPage'
 import BravoClientDetailPage from './pages/bravo/BravoClientDetailPage'
@@ -256,6 +257,7 @@ export default function App() {
           {/* Bravo System Routes */}
           <Route element={<PrivateRoute allowedSystem="bravo"><BravoLayout /></PrivateRoute>}>
             <Route path="/bravo" element={<BravoDashboardPage />} />
+            <Route path="/bravo/approvals" element={<BravoPendingApprovalsPage />} />
             <Route path="/bravo/orders" element={<BravoOrdersPage />} />
           <Route path="/bravo/showroom" element={<BravoShowroomPage />} />
           <Route path="/bravo/production" element={<BravoProductionBoardPage />} />

@@ -3,9 +3,10 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ArrowLeft, Search, UserPlus, Check, Calendar } from 'lucide-react'
 import { searchClients } from '../../api/repairs'
-import { createBravoOrder, createBravoQuote } from '../../api/bravo'
+import { createBravoOrder, createBravoQuote, getBravoInventoryItems } from '../../api/bravo'
 import BravoBackground from '../../components/bravo/BravoBackground'
 import BravoCatalogComposer, { totalCatalogCents } from '../../components/bravo/BravoCatalogComposer'
+import BravoUsedItemsPicker from '../../components/bravo/BravoUsedItemsPicker'
 
 const formatCLP = new Intl.NumberFormat('es-CL', {
   style: 'currency', currency: 'CLP', maximumFractionDigits: 2,
@@ -136,10 +137,18 @@ export default function BravoNewOrderPage() {
   })
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  const [inventoryItems, setInventoryItems] = useState([])
+  const [usedItems, setUsedItems] = useState([])
   const submitInProgress = useRef(false)
+
+  useEffect(() => {
+    getBravoInventoryItems({ limit: 200 })
+      .then((res) => setInventoryItems(res.data || []))
+      .catch(() => {})
+  }, [])
   const catalogTotal = orderLines.length ? totalCatalogCents(orderLines) / 100 : null
   const total = catalogMode
-    ? (order.agreed_total === '' ? catalogTotal : Number(order.agreed_total))
+    ? (order.agreed_total === '' ? null : Number(order.agreed_total))
     : order.repair_cost === '' ? null : Number(order.repair_cost)
   const deposit = order.deposit === '' ? null : Number(order.deposit)
 
@@ -230,12 +239,13 @@ export default function BravoNewOrderPage() {
         estimated_delivery: order.estimated_delivery || null,
         print_technique: order.print_technique,
         deposit,
+        used_items: usedItems.map((it) => ({ item_id: it.item_id, quantity: it.quantity })),
       }
       const productFields = catalogMode
         ? {
             items,
             expected_total: catalogTotal.toFixed(2),
-            agreed_total: order.agreed_total === '' ? null : total,
+            agreed_total: total,
           }
         : {
             device_type: order.device_type,
@@ -473,14 +483,14 @@ export default function BravoNewOrderPage() {
               <div>
                 <h2 className="font-semibold text-sm text-bravo-text">02 / Productos y diseño</h2>
                 <p className="text-xs text-bravo-text-muted mt-1">
-                  Usa el catálogo para calcular totales o registra un pedido excepcional.
+                  Selecciona los artículos de la carta como referencia e ingresa el precio acordado con el cliente.
                 </p>
               </div>
               <div className="flex gap-1 border border-bravo-border p-1 bg-bravo-input" role="group" aria-label="Tipo de pedido">
                 <button type="button" aria-pressed={catalogMode}
                   onClick={() => setCatalogMode(true)}
                   className={`px-3 py-2 text-xs font-semibold ${catalogMode ? 'bg-bravo-text text-white' : 'text-bravo-text-muted'}`}>
-                  Catálogo
+                  Carta de precios
                 </button>
                 <button type="button" aria-pressed={!catalogMode}
                   onClick={() => setCatalogMode(false)}
@@ -526,11 +536,10 @@ export default function BravoNewOrderPage() {
                     </Field>
                   </div>
                 </details>
-                <Field label="Precio final acordado del pedido ($)">
+                <Field label="Precio final acordado del pedido ($)" required>
                   <input type="number" min="0" step="1" className={inputClass}
-                    value={order.agreed_total} placeholder={String(catalogTotal ?? '')}
+                    required aria-label="Precio final acordado" value={order.agreed_total} placeholder="Ingresa el monto acordado"
                     onChange={e => setOrder({ ...order, agreed_total: e.target.value })}/>
-                  <p className="text-xs text-bravo-text-muted">Si lo dejas vacío se usa el total del catálogo.</p>
                 </Field>
                 <Field label="Abono recibido">
                   <input type="number" min="0" step="1" value={order.deposit}
@@ -648,6 +657,24 @@ export default function BravoNewOrderPage() {
           </motion.div>
           )}
 
+          {/* Descuento de insumos / prendas de stock al registrar la orden */}
+          <motion.div
+            initial={{ opacity: 0, y: 15 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.08 }}
+            className="bg-bravo-card border border-bravo-border rounded-2xl p-5 shadow-sm"
+          >
+            <h2 className="font-bold text-sm tracking-wider text-bravo-text flex items-center gap-2 mb-4">
+              <span className="w-5 h-5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-400 text-xs flex items-center justify-center font-bold">3</span>
+              Insumos y Prendas a Descontar de Stock
+            </h2>
+            <BravoUsedItemsPicker
+              inventoryItems={inventoryItems}
+              value={usedItems}
+              onChange={setUsedItems}
+            />
+          </motion.div>
+
           {/* La entrega se define una vez por orden, incluso con múltiples productos. */}
           <motion.div
             initial={{ opacity: 0, y: 15 }}
@@ -656,7 +683,7 @@ export default function BravoNewOrderPage() {
             className="bg-bravo-card border border-bravo-border rounded-2xl p-5 shadow-sm"
           >
             <h2 className="font-bold text-sm tracking-wider text-bravo-text flex items-center gap-2 mb-4">
-              <span className="w-5 h-5 rounded-full bg-yellow-500/20 border border-yellow-500/40 text-yellow-600 text-xs flex items-center justify-center font-bold">3</span>
+              <span className="w-5 h-5 rounded-full bg-yellow-500/20 border border-yellow-500/40 text-yellow-600 text-xs flex items-center justify-center font-bold">4</span>
               Fecha Estimada de Entrega
             </h2>
             <div className="relative">

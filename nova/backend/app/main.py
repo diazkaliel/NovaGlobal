@@ -12,7 +12,8 @@ from app.routers import (
     auth, clients, repairs, inventory, screen_prices, public,
     comments, sales, cash_register, machines, brand_kits,
     qa_inspections, chats, quotations, attendance, admin_users,
-    activity_logs, product_3d, bravo, bravo_orders, nova_workshop
+    activity_logs, product_3d, bravo, bravo_orders, nova_workshop,
+    whatsapp_bridge,
 )
 
 
@@ -177,6 +178,7 @@ app.include_router(quotations.router)
 app.include_router(product_3d.router)
 app.include_router(bravo.router)
 app.include_router(bravo_orders.router, prefix="/bravo/native")
+app.include_router(whatsapp_bridge.router)
 
 
 # Servir archivos estáticos de uploads

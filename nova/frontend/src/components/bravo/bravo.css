@@ -1,328 +1,406 @@
-/* BRAVO / Atelier operativo.
-   Este archivo se aplica sólo al sistema Bravo: Nova mantiene sus estilos. */
+/* ============================================================================
+   BRAVO / Atelier Pro Design System (Modo Oscuro Sobrio)
+   Inspirado en precisión operativa (Linear / Vercel / Raycast):
+   superficies neutras calibradas, bordes hairline, acento latón contenido
+   y tipografía nítida. Aislado a .bravo-app sin afectar a Nova.
+   ============================================================================ */
+
 .bravo-app {
-  --color-bravo-bg: #090909;
-  --color-bravo-sidebar: #111112;
-  --color-bravo-card: #19191a;
-  --color-bravo-input: #121213;
-  --color-bravo-border: rgba(210,177,111,.25);
-  --color-bravo-text: #f2eee6;
-  --color-bravo-text-muted: #b1aba0;
-  --color-bravo-accent: #d4af67;
-  --color-bravo-accent-warm: #f0ce8c;
-  --color-bravo-glow: rgba(212,175,103,.12);
+  --color-bravo-bg: #0b0c0f;
+  --color-bravo-surface: #0f1116;
+  --color-bravo-sidebar: #0e1014;
+  --color-bravo-card: #14171d;
+  --color-bravo-card-elevated: #191d25;
+  --color-bravo-input: #0c0e12;
+  --color-bravo-border: rgba(255, 255, 255, 0.08);
+  --color-bravo-border-strong: rgba(255, 255, 255, 0.14);
+  --color-bravo-border-accent: rgba(224, 180, 90, 0.34);
+  --color-bravo-text: #f3f4f6;
+  --color-bravo-text-muted: #949ba8;
+  --color-bravo-accent: #e0b45a;
+  --color-bravo-accent-hover: #ecc676;
+  --color-bravo-accent-warm: #f2cf82;
+  --color-bravo-glow: rgba(224, 180, 90, 0.12);
+
+  font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   background: var(--color-bravo-bg);
   color: var(--color-bravo-text);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
-.bravo-app main { isolation: isolate; }
+
+.bravo-app main {
+  isolation: isolate;
+}
+
+/* Fondo atmosférico limpio sin retículas ruidosas */
 .bravo-app .bravo-backdrop {
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  opacity: .5;
-  background-image:
-    linear-gradient(to right, rgba(212,175,103,.055) 1px,transparent 1px),
-    linear-gradient(to bottom,rgba(212,175,103,.055) 1px,transparent 1px);
-  background-size: 64px 64px;
+  background:
+    radial-gradient(900px 420px at 50% -120px, rgba(224, 180, 90, 0.055), transparent 70%),
+    radial-gradient(700px 360px at 88% 12%, rgba(99, 130, 196, 0.035), transparent 72%);
 }
-.bravo-app .bravo-brandmark {
-  font-family: Arial, Helvetica, sans-serif;
-  font-size: 1.55rem;
-  font-weight: 850;
-  letter-spacing: -.095em;
-  line-height: 1;
-  color: var(--color-bravo-text);
-  -webkit-text-fill-color: currentColor;
+
+/* Tipografía y números tabulares */
+.bravo-app h1,
+.bravo-app h2,
+.bravo-app .bravo-heading {
+  font-family: 'Plus Jakarta Sans', 'Inter', ui-sans-serif, sans-serif;
+  letter-spacing: -0.025em;
 }
-.bravo-app .bravo-sidebar {
-  position: relative;
-  border-right: 1px solid var(--color-bravo-border);
-}
-.bravo-app .bravo-sidebar::before {
-  content:"";
-  height: 3px;
-  position: absolute;
-  inset: 0 0 auto;
-  background: linear-gradient(90deg, #69532e,#e8c786,#5c4529);
-}
-.bravo-app .bravo-nav-item {
-  position: relative;
-  overflow: hidden;
-  font-weight: 590;
-  letter-spacing: .01em;
-}
-.bravo-app .bravo-nav-item::after {
-  content:"";
-  position:absolute;
-  left: 11px;
-  right: 11px;
-  bottom: 5px;
-  height: 1px;
-  background: currentColor;
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform .55s cubic-bezier(.19,1,.22,1);
-}
-.bravo-app .bravo-nav-item:hover::after,
-.bravo-app .bravo-nav-item[aria-current="page"]::after { transform: scaleX(1); }
-.bravo-app :is(.rounded-xl,.rounded-2xl) { border-radius: 0; }
-.bravo-app :is(button,[role="button"]) {
-  border-radius: 75px;
-  transition-timing-function: cubic-bezier(.19,1,.22,1);
-}
-.bravo-app :is(input,textarea,select) {
-  min-height: 44px;
-  border-radius: 0;
-  font-size: 16px;
-  color-scheme: dark;
-}
-.bravo-app :is(input,textarea,select,button,a):focus-visible {
-  outline: 2px solid var(--color-bravo-accent);
-  outline-offset: 3px;
-}
-.bravo-app input::placeholder,
-.bravo-app textarea::placeholder { color: #8e877b; }
-.bravo-app .bg-white { background-color: #202021; }
-.bravo-app .hover\:bg-stone-50:hover { background-color: #2a2927; }
-.bravo-app .blur-3xl { display:none; }
-.bravo-app .backdrop-blur-xl { backdrop-filter: none; }
-.bravo-app .bravo-calendar-day { border-radius: 0; }
-.bravo-app .bravo-form { padding-bottom: 2rem; }
-.bravo-app .bravo-form > .absolute { display:none; }
-.bravo-app .bravo-form form > div { box-shadow: none; border-color: var(--color-bravo-border); }
+
 .bravo-app main h1 {
-  font-family: Arial, Helvetica, sans-serif;
-  font-weight: 810;
-  letter-spacing: -.065em;
+  font-weight: 700;
   background: none !important;
   color: var(--color-bravo-text) !important;
   -webkit-text-fill-color: currentColor !important;
 }
-.bravo-app main :is(h1,h2) > span[class*="bg-gradient"] {
-  background:none !important;
-  color:var(--color-bravo-accent) !important;
-  -webkit-text-fill-color:currentColor !important;
-}
-.bravo-app .bravo-cta,
-.bravo-app button[class*="bg-gradient"] {
-  background: var(--color-bravo-accent) !important;
-  color: #10100f !important;
-  border: 1px solid var(--color-bravo-accent);
-}
-.bravo-app .bravo-cta {
-  min-height: 54px;
-  letter-spacing: .045em;
-  transition: background-color .4s cubic-bezier(.19,1,.22,1),transform .4s cubic-bezier(.19,1,.22,1);
-}
-.bravo-app .bravo-cta:hover { background: #ecc981 !important; transform:translateY(-2px); }
-.bravo-app .bravo-money-preview {
-  display:flex;
-  align-items:baseline;
-  justify-content:space-between;
-  gap:1rem;
-  padding:1rem 1.25rem;
-  border:1px solid var(--color-bravo-border);
-  background:#211d16;
-  color:var(--color-bravo-text);
-}
-.bravo-app .bravo-money-preview span {
-  text-transform:uppercase;
-  font-size:.75rem;
-  letter-spacing:.09em;
-}
-.bravo-app .bravo-money-preview strong {
-  font-family: ui-monospace,monospace;
-  font-size:1.22rem;
-  color:var(--color-bravo-accent-warm);
-  white-space:nowrap;
-}
-.bravo-app .bravo-review {
-  border:1px solid var(--color-bravo-accent);
-  background: #1c1913;
-  padding: 1.25rem;
-  animation: bravo-rise .55s cubic-bezier(.19,1,.22,1) both;
-}
-.bravo-app .bravo-review h3 { color: var(--color-bravo-accent-warm); font-size:1rem;font-weight:750; }
-.bravo-app .bravo-review p { color:var(--color-bravo-text-muted);font-size:.8rem; }
-.bravo-app .bravo-review strong { color:var(--color-bravo-text); }
-.bravo-app .bravo-catalog-result { transition:background-color .3s cubic-bezier(.19,1,.22,1); }
-.bravo-app .bravo-catalog-result:hover { background:#29251e; }
-.bravo-app .bravo-catalog-row { animation:bravo-rise .42s cubic-bezier(.19,1,.22,1) both; }
-.bravo-app .bravo-order-intro { animation:bravo-rise .7s cubic-bezier(.19,1,.22,1) both; }
-@keyframes bravo-rise {
-  from { opacity:0;transform:translateY(16px); }
-  to { opacity:1;transform:translateY(0); }
-}
-@media (max-width:639px) {
-  .bravo-app main {padding:1rem;}
-  .bravo-app .bravo-form form > div {padding:1rem;}
-  .bravo-app main h1 {font-size:1.9rem;line-height:1.12;}
-  .bravo-app .bravo-form > form > button[type="submit"] {
-    position:sticky;
-    bottom:max(.65rem,env(safe-area-inset-bottom));
-    z-index:20;
-    box-shadow:0 12px 30px rgba(0,0,0,.45);
-  }
-  .bravo-app .bravo-money-preview {flex-wrap:wrap;}
-}
-@media (prefers-reduced-motion:reduce) {
-  .bravo-app *, .bravo-app *::before, .bravo-app *::after {
-    animation-duration:.01ms !important;
-    transition-duration:.01ms !important;
-    scroll-behavior:auto !important;
-  }
+
+.bravo-app main :is(h1, h2) > span[class*="bg-gradient"] {
+  background: none !important;
+  color: var(--color-bravo-accent) !important;
+  -webkit-text-fill-color: currentColor !important;
 }
 
-/* Navegación operativa / BRAVO.
-   El contenido nunca depende de una animación: sólo transform y opacity. */
+.bravo-app .font-mono,
+.bravo-app .bravo-mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.bravo-app .bravo-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Superficies coherentes (sin anular border-radius de componentes) */
+.bravo-app .bravo-surface {
+  background: var(--color-bravo-card);
+  border: 1px solid var(--color-bravo-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+
+.bravo-app .bravo-surface-subtle {
+  background: var(--color-bravo-surface);
+  border: 1px solid var(--color-bravo-border);
+}
+
+/* Controles e inputs refinados */
+.bravo-app :is(input, textarea, select) {
+  color-scheme: dark;
+  transition: border-color 160ms ease-out, box-shadow 160ms ease-out, background-color 160ms ease-out;
+}
+
+.bravo-app :is(input, textarea, select):focus-visible {
+  outline: none;
+  border-color: rgba(224, 180, 90, 0.65);
+  box-shadow: 0 0 0 3px rgba(224, 180, 90, 0.14);
+}
+
+.bravo-app :is(button, a):focus-visible {
+  outline: 2px solid var(--color-bravo-accent);
+  outline-offset: 2px;
+}
+
+.bravo-app input::placeholder,
+.bravo-app textarea::placeholder {
+  color: #646b78;
+}
+
+/* Compatibilidad limpia con clases legadas usadas en otras páginas de Bravo */
+.bravo-app .bg-white {
+  background-color: #191d25;
+}
+.bravo-app .hover\:bg-stone-50:hover {
+  background-color: #202530;
+}
+.bravo-app .blur-3xl {
+  display: none;
+}
+
+/* Botón primario unificado de Bravo */
+.bravo-app .bravo-cta {
+  background: var(--color-bravo-accent) !important;
+  color: #0b0c0f !important;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  min-height: 46px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 4px 14px rgba(224, 180, 90, 0.16);
+  transition: background-color 160ms ease-out, transform 150ms ease-out, box-shadow 160ms ease-out;
+}
+
+.bravo-app .bravo-cta:hover {
+  background: var(--color-bravo-accent-hover) !important;
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 6px 20px rgba(224, 180, 90, 0.22);
+}
+
+.bravo-app .bravo-cta:active {
+  transform: translateY(0);
+}
+
+/* Formularios de Bravo */
+.bravo-app .bravo-form {
+  padding-bottom: 2rem;
+}
+.bravo-app .bravo-form > .absolute {
+  display: none;
+}
+.bravo-app .bravo-form form > div {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  border-color: var(--color-bravo-border);
+}
+
+.bravo-app .bravo-money-preview {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  border-radius: 12px;
+  border: 1px solid var(--color-bravo-border-accent);
+  background: rgba(224, 180, 90, 0.07);
+  color: var(--color-bravo-text);
+}
+.bravo-app .bravo-money-preview span {
+  text-transform: uppercase;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--color-bravo-text-muted);
+}
+.bravo-app .bravo-money-preview strong {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.2rem;
+  color: var(--color-bravo-accent-warm);
+  white-space: nowrap;
+}
+
+.bravo-app .bravo-review {
+  border-radius: 12px;
+  border: 1px solid var(--color-bravo-border-accent);
+  background: rgba(224, 180, 90, 0.06);
+  padding: 1.25rem;
+}
+.bravo-app .bravo-review h3 {
+  color: var(--color-bravo-accent-warm);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+.bravo-app .bravo-review p {
+  color: var(--color-bravo-text-muted);
+  font-size: 0.8rem;
+}
+.bravo-app .bravo-review strong {
+  color: var(--color-bravo-text);
+}
+.bravo-app .bravo-catalog-result {
+  transition: background-color 150ms ease-out;
+}
+.bravo-app .bravo-catalog-result:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+/* Scrollbar discreta y elegante */
+.bravo-app .bravo-scrollbar,
+.bravo-app .bravo-side-nav {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+.bravo-app .bravo-scrollbar::-webkit-scrollbar,
+.bravo-app .bravo-side-nav::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.bravo-app .bravo-scrollbar::-webkit-scrollbar-thumb,
+.bravo-app .bravo-side-nav::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+.bravo-app .bravo-scrollbar::-webkit-scrollbar-thumb:hover,
+.bravo-app .bravo-side-nav::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+/* ============================================================================
+   SIDEBAR OPERATIVO — Estilo Atelier Pro (Linear / Vercel)
+   ============================================================================ */
 .bravo-app .bravo-sidebar {
+  position: relative;
   min-height: 0;
   overflow: hidden;
-  background: #101010;
-  border-right: 1px solid rgba(212,175,103,.22);
+  background: var(--color-bravo-sidebar);
+  border-right: 1px solid var(--color-bravo-border);
 }
+
 .bravo-app .bravo-side-brand {
   position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 96px;
-  padding: 18px 18px 20px;
+  padding: 18px 16px;
   flex: none;
-  border-bottom: 1px solid rgba(212,175,103,.18);
+  border-bottom: 1px solid var(--color-bravo-border);
   text-decoration: none;
-  color: #f4efe4;
+  color: var(--color-bravo-text);
+  transition: background-color 160ms ease-out;
 }
+.bravo-app .bravo-side-brand:hover {
+  background: rgba(255, 255, 255, 0.02);
+}
+
 .bravo-app .bravo-side-logo {
   display: block;
-  width: 47px;
-  height: 47px;
-  padding: 2px;
+  width: 38px;
+  height: 38px;
   flex: none;
   overflow: hidden;
-  border: 1px solid rgba(212,175,103,.6);
-  background: #171512;
+  border-radius: 10px;
+  border: 1px solid rgba(224, 180, 90, 0.35);
+  background: #14171d;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
 }
 .bravo-app .bravo-side-logo img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
+
 .bravo-app .bravo-side-brandcopy {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
   min-width: 0;
 }
+.bravo-app .bravo-brandmark {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--color-bravo-text);
+}
 .bravo-app .bravo-side-brandcopy small {
-  font-family: ui-monospace, monospace;
-  color: #c8aa72;
-  font-size: 9px;
-  letter-spacing: .14em;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  color: var(--color-bravo-accent);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  opacity: 0.9;
 }
 .bravo-app .bravo-side-brandglyph {
-  color: rgba(222,188,121,.32);
-  font-size: 32px;
-  font-weight: 200;
+  display: none;
 }
+
 .bravo-app .bravo-side-nav {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 14px 11px 28px;
-  scrollbar-width: thin;
-  scrollbar-color: #695736 transparent;
+  padding: 14px 10px 24px;
 }
-.bravo-app .bravo-side-section { margin-bottom: 18px; }
+
+.bravo-app .bravo-side-section {
+  margin-bottom: 18px;
+}
 .bravo-app .bravo-side-section-label {
-  color: #9f927d;
-  font: 10px/1.4 ui-monospace, monospace;
-  letter-spacing: .15em;
-  padding: 9px 15px 7px;
+  color: #666d7a;
+  font-family: 'Inter', sans-serif;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 6px 10px 6px;
 }
+
 .bravo-app .bravo-nav-item {
   display: flex;
   align-items: center;
   width: 100%;
-  min-height: 42px;
-  gap: 12px;
-  padding: 11px 13px;
+  min-height: 36px;
+  gap: 10px;
+  padding: 7px 10px;
+  margin-bottom: 2px;
   position: relative;
   border: 1px solid transparent;
-  border-radius: 0;
-  color: #bcb5a8;
-  font-size: 12.5px;
-  font-weight: 550;
+  border-radius: 8px;
+  color: #9ba2af;
+  font-size: 13px;
+  font-weight: 500;
   line-height: 1.3;
   text-decoration: none;
-  transition: color .3s cubic-bezier(.19,1,.22,1),
-              background-color .3s cubic-bezier(.19,1,.22,1),
-              border-color .3s cubic-bezier(.19,1,.22,1);
+  transition: color 150ms ease-out, background-color 150ms ease-out, border-color 150ms ease-out;
 }
 .bravo-app .bravo-nav-item > svg {
   flex: none;
-  color: #aaa18f;
-  transition: transform .55s cubic-bezier(.19,1,.22,1);
+  color: #6e7684;
+  transition: color 150ms ease-out;
 }
 .bravo-app .bravo-nav-item:hover {
-  color: #f5f0e7;
-  background: #1d1b18;
-  border-color: rgba(212,175,103,.18);
+  color: #f3f4f6;
+  background: rgba(255, 255, 255, 0.045);
 }
-.bravo-app .bravo-nav-item:hover > svg {transform: translateX(3px);color: #dbb977;}
+.bravo-app .bravo-nav-item:hover > svg {
+  color: #d6dbe3;
+}
 .bravo-app .bravo-nav-item.is-active,
 .bravo-app .bravo-nav-item[aria-current="page"] {
-  background: #262015;
-  border-color: rgba(212,175,103,.45);
-  color: #f6e2b8;
+  background: rgba(224, 180, 90, 0.11);
+  border-color: rgba(224, 180, 90, 0.24);
+  color: #f9e6ba;
+  font-weight: 600;
 }
-.bravo-app .bravo-nav-item[aria-current="page"] > svg {color: #e6bd71;}
-.bravo-app .bravo-nav-item::after {
-  left: 12px;
-  right: 12px;
-  bottom: 3px;
-  opacity: .65;
+.bravo-app .bravo-nav-item[aria-current="page"] > svg {
+  color: var(--color-bravo-accent);
 }
 .bravo-app .bravo-nav-active-mark {
-  height: 6px;
-  width: 6px;
-  margin-left: auto;
-  background: #e8bf78;
-  border-radius: 50%;
-  box-shadow: 0 0 0 3px rgba(232,191,120,.14);
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 2.5px;
+  border-radius: 0 3px 3px 0;
+  background: var(--color-bravo-accent);
 }
+
 .bravo-app .bravo-side-footer {
   flex: none;
-  border-top: 1px solid rgba(212,175,103,.2);
+  border-top: 1px solid var(--color-bravo-border);
   padding: 12px;
-  background: #141311;
+  background: #0c0e12;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .bravo-app .bravo-side-account {
   display: flex;
-  gap: 9px;
+  gap: 10px;
   align-items: center;
-  padding: 10px 8px 13px;
+  padding: 4px 4px 6px;
 }
 .bravo-app .bravo-side-avatar {
   display: grid;
-  width: 33px;
-  height: 33px;
+  width: 32px;
+  height: 32px;
   place-items: center;
   flex: none;
-  background: #292319;
-  border: 1px solid rgba(212,175,103,.35);
-  color: #e8c387;
-  font-size: 13px;
+  border-radius: 8px;
+  background: rgba(224, 180, 90, 0.12);
+  border: 1px solid rgba(224, 180, 90, 0.28);
+  color: var(--color-bravo-accent-warm);
+  font-size: 12.5px;
   font-weight: 700;
 }
 .bravo-app .bravo-side-account-info {
   display: grid;
   min-width: 0;
-  gap: 2px;
+  gap: 1px;
 }
 .bravo-app .bravo-side-account-info strong,
 .bravo-app .bravo-side-account-info small {
@@ -330,121 +408,168 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.bravo-app .bravo-side-account-info strong {color: #eee8dc; font-size: 12px;}
-.bravo-app .bravo-side-account-info small {color: #a89f91; font-size: 10px;}
+.bravo-app .bravo-side-account-info strong {
+  color: #f3f4f6;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.bravo-app .bravo-side-account-info small {
+  color: #7c8492;
+  font-size: 11px;
+}
 .bravo-app .bravo-side-session {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 7px;
+  gap: 6px;
 }
 .bravo-app .bravo-side-session button {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 10px 7px;
-  border: 1px solid rgba(212,175,103,.25);
-  border-radius: 75px;
-  color: #bdb3a2;
-  font-size: 10.5px;
+  gap: 6px;
+  padding: 7px 8px;
+  border: 1px solid var(--color-bravo-border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+  color: #9ba2af;
+  font-size: 11px;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color .35s cubic-bezier(.19,1,.22,1),
-              color .35s cubic-bezier(.19,1,.22,1);
+  transition: background-color 150ms ease-out, color 150ms ease-out, border-color 150ms ease-out;
 }
 .bravo-app .bravo-side-session button:hover {
-  color: #faf0d9;
-  background: #282218;
+  color: #f3f4f6;
+  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--color-bravo-border-strong);
+}
+.bravo-app .bravo-side-session button:first-child {
+  grid-column: span 2;
 }
 .bravo-app .bravo-side-session button:last-child:hover {
-  color: #f5b8aa;
-  border-color: rgba(211,89,71,.48);
+  color: #fda4af;
+  background: rgba(244, 63, 94, 0.1);
+  border-color: rgba(244, 63, 94, 0.35);
 }
+
+/* Header y drawer móvil */
 .bravo-app .bravo-mobile-header {
   display: flex;
   flex: none;
   justify-content: space-between;
   align-items: center;
-  min-height: 65px;
-  padding: 9px 16px;
-  background: #13120f;
-  border-bottom: 1px solid rgba(212,175,103,.3);
+  min-height: 60px;
+  padding: 8px 16px;
+  background: var(--color-bravo-sidebar);
+  border-bottom: 1px solid var(--color-bravo-border);
   z-index: 40;
 }
 .bravo-app .bravo-mobile-home {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: #f4eee3;
-  font-size: 17px;
-  font-weight: 850;
-  letter-spacing: -.055em;
+  color: var(--color-bravo-text);
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }
 .bravo-app .bravo-mobile-home img {
-  width: 37px;
-  height: 37px;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
   object-fit: cover;
-  border: 1px solid #b29357;
+  border: 1px solid rgba(224, 180, 90, 0.35);
 }
 .bravo-app .bravo-mobile-home small {
   display: block;
-  color: #caa968;
-  font-size: 8px;
-  letter-spacing: .13em;
+  font-family: 'JetBrains Mono', monospace;
+  color: var(--color-bravo-accent);
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
 }
-.bravo-app .bravo-mobile-actions {display: flex;align-items: center;gap: 7px;}
-.bravo-app .bravo-mobile-actions > :is(button,a) {
+.bravo-app .bravo-mobile-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bravo-app .bravo-mobile-actions > :is(button, a) {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border: 1px solid rgba(212,175,103,.34);
-  border-radius: 75px;
-  color: #e8c17d;
-  background: #252117;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--color-bravo-border-strong);
+  border-radius: 9px;
+  color: var(--color-bravo-text);
+  background: var(--color-bravo-card);
 }
-.bravo-app .bravo-mobile-overlay {position: fixed;inset: 0;z-index: 50;}
+.bravo-app .bravo-mobile-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+}
 .bravo-app .bravo-mobile-scrim {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  border-radius: 0;
-  background: rgba(0,0,0,.72);
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(2px);
   cursor: pointer;
 }
 .bravo-app .bravo-mobile-drawer {
   position: absolute;
   inset: 0 auto 0 0;
-  width: min(320px, 91vw);
+  width: min(300px, 88vw);
   height: 100%;
   min-height: 0;
-  background: #101010;
-  box-shadow: 20px 0 70px rgba(0,0,0,.5);
+  background: var(--color-bravo-sidebar);
+  box-shadow: 24px 0 64px rgba(0, 0, 0, 0.55);
 }
 .bravo-app .bravo-mobile-close {
   position: absolute;
   z-index: 4;
   right: 12px;
-  top: 30px;
+  top: 20px;
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  color: #dabb83;
-  background: #29251e;
-  border: 1px solid rgba(212,175,103,.4);
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--color-bravo-text-muted);
+  background: var(--color-bravo-card);
+  border: 1px solid var(--color-bravo-border);
 }
-.bravo-app #bravo-calendar {scroll-margin-top: 26px;}
-/* El CSS del componente tiene mayor especificidad que md:hidden de Tailwind.
-   Debemos respetar explícitamente el cambio a navegación de escritorio. */
+
+.bravo-app #bravo-calendar {
+  scroll-margin-top: 24px;
+}
+
 @media (min-width: 768px) {
   .bravo-app .bravo-mobile-header,
-  .bravo-app .bravo-mobile-overlay { display: none; }
+  .bravo-app .bravo-mobile-overlay {
+    display: none;
+  }
 }
-@media (max-width: 359px) {
-  .bravo-app .bravo-side-session {grid-template-columns: 1fr;}
+
+@media (max-width: 639px) {
+  .bravo-app main {
+    padding: 1rem;
+  }
+  .bravo-app .bravo-form > form > button[type="submit"] {
+    position: sticky;
+    bottom: max(0.65rem, env(safe-area-inset-bottom));
+    z-index: 20;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  }
 }
+
 @media (prefers-reduced-motion: reduce) {
-  .bravo-app .bravo-nav-item > svg {transform: none !important;}
+  .bravo-app *,
+  .bravo-app *::before,
+  .bravo-app *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

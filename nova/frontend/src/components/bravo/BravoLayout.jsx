@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
-  BarChart3, CalendarDays, ClipboardList, Factory, LayoutDashboard,
+  BarChart3, CalendarDays, ClipboardCheck, ClipboardList, Factory, LayoutDashboard,
   Globe, DollarSign, Coins, Cog, Home, MessageCircle, FileText, Shield, BookOpen,
   LogOut, Menu, Package, Palette, Plus, RefreshCw, Store, Users, X,
 } from 'lucide-react'
@@ -26,6 +26,7 @@ const BRAVO_NAV_GROUPS = [
   {
     label: 'ÓRDENES Y PRODUCCIÓN',
     entries: [
+      { name: 'Por Aprobar', path: '/bravo/approvals', icon: ClipboardCheck },
       { name: 'Nueva orden', path: '/bravo/orders/new', icon: Plus },
       { name: 'Órdenes', path: '/bravo/orders', icon: ClipboardList },
       { name: 'Tablero de producción', path: '/bravo/production', icon: Factory },
@@ -104,7 +105,15 @@ function BravoSidebar({ user, location, onNavigate, onSwitchSystem, onLogout, un
                   className={`bravo-nav-item ${active ? 'is-active' : ''}`}>
                   <EntryIcon size={17} strokeWidth={1.75} aria-hidden="true"/>
                   <span>{entry.name}</span>
-                  {((entry.path === '/bravo/chats' && unreadMessages > 0) || (entry.path === '/bravo/orders' && pendingWebCount > 0)) && <span className="ml-auto rounded-full bg-rose-600 px-2 text-xs text-white">{entry.path === '/bravo/chats' ? unreadMessages : pendingWebCount}</span>}
+                  {((entry.path === '/bravo/chats' && unreadMessages > 0) || (entry.path === '/bravo/approvals' && pendingWebCount > 0)) && (
+                    <span className={`ml-auto rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none ${
+                      entry.path === '/bravo/approvals'
+                        ? 'bg-[#e0b45a] text-[#0b0c0f]'
+                        : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                    }`}>
+                      {entry.path === '/bravo/chats' ? unreadMessages : pendingWebCount}
+                    </span>
+                  )}
                   {active && <span className="bravo-nav-active-mark" aria-hidden="true"/>}
                 </Link>
               )

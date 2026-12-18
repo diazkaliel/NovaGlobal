@@ -10,8 +10,7 @@ const CLP = new Intl.NumberFormat('es-CL', {
 })
 
 function resolveShowroomPrice(product) {
-  const sale = Number(product.sale_price || 0)
-  return sale > 0 ? sale : Number(product.cost_price || 0)
+  return Number(product.sale_price || 0)
 }
 
 function CatalogCard({ product, position, onSelect }) {
