@@ -46,6 +46,15 @@ const AUTH_DIR = process.env.BRAVO_WA_AUTH_DIR || path.join(LOCAL_APP_DATA, 'Bra
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024
 const MAX_VIDEO_BYTES = 12 * 1024 * 1024
+// Ventana de agrupación para ráfagas de mensajes consecutivos del mismo cliente
+const BATCH_DEBOUNCE_MS = Math.max(
+  800,
+  Number(process.env.WHATSAPP_BATCH_DEBOUNCE_MS || fileEnv.WHATSAPP_BATCH_DEBOUNCE_MS || 3500)
+)
+const BATCH_MAX_WAIT_MS = Math.max(
+  BATCH_DEBOUNCE_MS,
+  Number(process.env.WHATSAPP_BATCH_MAX_WAIT_MS || fileEnv.WHATSAPP_BATCH_MAX_WAIT_MS || 12000)
+)
 
 const logger = pino({ level: process.env.WA_LOG_LEVEL || 'fatal' })
 
@@ -69,11 +78,22 @@ process.on('uncaughtException', (err) => {
 
 // Registro temporal de IDs enviados por el propio bot para distinguirlos de mensajes manuales del dueño
 const botSentMessageIds = new Map()
+// Resguardo adicional por contenido reciente para evitar bucles en self-chat (cuando el eco llega antes de resolver sendMessage)
+const recentBotReplyTexts = new Map()
 // Cola secuencial por chat para evitar condiciones de carrera si el cliente envía varios mensajes seguidos
 const chatQueues = new Map()
+// Buffer temporal por chat para agrupar ráfagas de mensajes consecutivos en un solo turno integral
+const pendingBatches = new Map()
 let activeSock = null
 let socketConnected = false
 let outboundServerStarted = false
+
+function clearPendingBatch(remoteJid) {
+  const batch = pendingBatches.get(remoteJid)
+  if (!batch) return
+  if (batch.timer) clearTimeout(batch.timer)
+  pendingBatches.delete(remoteJid)
+}
 
 function phoneToJid(rawPhone) {
   const digits = String(rawPhone || '').split('@')[0].replace(/\D/g, '')
@@ -149,6 +169,7 @@ function startOutboundHttpServer() {
           // Si falla la consulta de verificación, intentamos enviar al JID estándar
         }
 
+        rememberPendingBotReply(targetJid, message)
         const sent = await activeSock.sendMessage(targetJid, { text: message })
         rememberBotMessage(sent?.key?.id)
         console.log(`[BRAVO-WA] Mensaje de aprobación/notificación enviado a ${body.phone}`)
@@ -191,6 +212,56 @@ function isBotSentMessage(id) {
   return botSentMessageIds.has(id)
 }
 
+function rememberPendingBotReply(remoteJid, text) {
+  const clean = String(text || '').trim()
+  if (!clean) return
+  const now = Date.now()
+  if (remoteJid) {
+    recentBotReplyTexts.set(`${remoteJid}::${clean}`, now)
+  }
+  // También guardar por texto exacto para cubrir ecos self-chat entre @s.whatsapp.net y @lid
+  recentBotReplyTexts.set(`*::${clean}`, now)
+  if (recentBotReplyTexts.size > 300) {
+    for (const [k, ts] of recentBotReplyTexts.entries()) {
+      if (now - ts > 30 * 1000) recentBotReplyTexts.delete(k)
+    }
+  }
+}
+
+function isRecentBotReply(remoteJid, text) {
+  const clean = String(text || '').trim()
+  if (!clean) return false
+  const keys = [remoteJid ? `${remoteJid}::${clean}` : null, `*::${clean}`].filter(Boolean)
+  for (const key of keys) {
+    const ts = recentBotReplyTexts.get(key)
+    if (!ts) continue
+    if (Date.now() - ts <= 30 * 1000) return true
+    recentBotReplyTexts.delete(key)
+  }
+  return false
+}
+
+function jidBaseIdentifier(jid) {
+  return String(jid || '').split('@')[0].split(':')[0].trim()
+}
+
+function isSelfChatMessage(msg, sock) {
+  if (!msg?.key?.fromMe) return false
+  const myIdBase = jidBaseIdentifier(sock?.user?.id)
+  const myLidBase = jidBaseIdentifier(sock?.user?.lid)
+  const myDigits = myIdBase.replace(/\D/g, '')
+  const candidates = [msg.key?.remoteJid, msg.key?.remoteJidAlt].filter(Boolean)
+  for (const cand of candidates) {
+    const base = jidBaseIdentifier(cand)
+    if (!base) continue
+    if (myIdBase && base === myIdBase) return true
+    if (myLidBase && base === myLidBase) return true
+    const candDigits = base.replace(/\D/g, '')
+    if (myDigits && candDigits && candDigits === myDigits) return true
+  }
+  return false
+}
+
 function enqueueChat(chatKey, taskFn) {
   const prev = chatQueues.get(chatKey) || Promise.resolve()
   const next = prev
@@ -215,6 +286,7 @@ function extractTextFromMessage(message) {
   if (message.extendedTextMessage?.text) return message.extendedTextMessage.text
   if (message.imageMessage?.caption) return message.imageMessage.caption
   if (message.videoMessage?.caption) return message.videoMessage.caption
+  if (message.documentMessage?.caption) return message.documentMessage.caption
   if (message.documentWithCaptionMessage?.message?.documentMessage?.caption) {
     return message.documentWithCaptionMessage.message.documentMessage.caption
   }
@@ -233,6 +305,23 @@ function unwrapInnerMessage(message) {
   if (message.viewOnceMessage?.message) return unwrapInnerMessage(message.viewOnceMessage.message)
   if (message.viewOnceMessageV2?.message) return unwrapInnerMessage(message.viewOnceMessageV2.message)
   return message
+}
+
+function getDocumentMessage(inner) {
+  if (!inner) return null
+  return (
+    inner.documentMessage ||
+    inner.documentWithCaptionMessage?.message?.documentMessage ||
+    null
+  )
+}
+
+function getDocumentMediaKind(inner) {
+  const doc = getDocumentMessage(inner)
+  const mime = String(doc?.mimetype || '').split(';')[0].trim().toLowerCase()
+  if (mime.startsWith('image/')) return 'image'
+  if (mime.startsWith('audio/')) return 'audio'
+  return null
 }
 
 function isEmojiOrEmoticonOnly(text) {
@@ -262,7 +351,13 @@ function isSilentlyIgnoredMessage(inner, text) {
     return true
   }
   // Ignorar mensajes de texto compuestos únicamente por emojis/emoticones sin adjuntos
-  const hasMedia = Boolean(inner.imageMessage || inner.audioMessage || (inner.videoMessage && !inner.videoMessage.gifPlayback))
+  const docMediaKind = getDocumentMediaKind(inner)
+  const hasMedia = Boolean(
+    inner.imageMessage ||
+    inner.audioMessage ||
+    docMediaKind ||
+    (inner.videoMessage && !inner.videoMessage.gifPlayback)
+  )
   if (!hasMedia && (!text || isEmojiOrEmoticonOnly(text))) {
     return true
   }
@@ -391,6 +486,87 @@ async function startBridge() {
     }
   })
 
+  function flushBatch(remoteJid) {
+    const batch = pendingBatches.get(remoteJid)
+    if (!batch) return
+    if (batch.inFlightDownloads > 0) {
+      batch.timer = setTimeout(() => flushBatch(remoteJid), 400)
+      return
+    }
+    if (batch.timer) clearTimeout(batch.timer)
+    pendingBatches.delete(remoteJid)
+
+    const combinedText = batch.texts.join('\n').trim()
+    const firstImage = batch.images[0] || null
+    const firstAudio = batch.audios[0] || null
+    const firstVideo = batch.videos[0] || null
+    const msgCount = batch.messageCount
+
+    if (!combinedText && !firstImage && !firstAudio && !firstVideo) {
+      return
+    }
+
+    enqueueChat(remoteJid, async () => {
+      try {
+        if (msgCount > 1) {
+          console.log(`[BRAVO-WA] Agrupando ${msgCount} mensajes seguidos de ${batch.clientPhone} en una sola respuesta integral.`)
+        }
+        const result = await callBackend('/whatsapp/bridge/incoming', {
+          phone: batch.clientPhone,
+          text: combinedText,
+          contact_name: batch.contactName || null,
+          media_base64: firstImage ? firstImage.base64 : null,
+          media_mimetype: firstImage ? firstImage.mimetype : null,
+          audio_base64: firstAudio ? firstAudio.base64 : null,
+          audio_mimetype: firstAudio ? firstAudio.mimetype : null,
+          video_base64: firstVideo ? firstVideo.base64 : null,
+          video_mimetype: firstVideo ? firstVideo.mimetype : null,
+          images: batch.images,
+          audios: batch.audios,
+          videos: batch.videos,
+          is_self_chat: Boolean(batch.isSelfChat),
+          system: 'bravo',
+        })
+
+        if (!result.reply) {
+          if (result.paused) {
+            console.log(`[BRAVO-WA] Chat en pausa humana (${batch.clientPhone}), sin respuesta automática.`)
+          }
+          return
+        }
+
+        // Indicador breve "escribiendo..." antes de responder
+        await sock.sendPresenceUpdate('composing', remoteJid).catch(() => {})
+        const delayMs = 600 + Math.floor(Math.random() * 500)
+        await sleep(delayMs)
+
+        rememberPendingBotReply(remoteJid, result.reply)
+        const sent = await sock.sendMessage(remoteJid, { text: result.reply })
+        rememberBotMessage(sent?.key?.id)
+        await sock.sendPresenceUpdate('paused', remoteJid).catch(() => {})
+
+        if (result.order_number) {
+          console.log(`[BRAVO-WA] Orden agendada en Bravo: ${result.order_number} (cliente ${batch.clientPhone})`)
+        } else {
+          console.log(`[BRAVO-WA] Respondido a ${batch.clientPhone} (etapa: ${result.stage})`)
+        }
+      } catch (err) {
+        console.error(`[BRAVO-WA] Error procesando mensaje(s) de ${batch.clientPhone}:`, err.message)
+      }
+    })
+  }
+
+  function scheduleBatchFlush(remoteJid) {
+    const batch = pendingBatches.get(remoteJid)
+    if (!batch) return
+    if (batch.timer) clearTimeout(batch.timer)
+    if (batch.inFlightDownloads > 0) return
+    const elapsed = Date.now() - batch.firstAt
+    const remainingMax = Math.max(400, BATCH_MAX_WAIT_MS - elapsed)
+    const waitMs = Math.min(BATCH_DEBOUNCE_MS, remainingMax)
+    batch.timer = setTimeout(() => flushBatch(remoteJid), waitMs)
+  }
+
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify') return
 
@@ -408,23 +584,33 @@ async function startBridge() {
       const text = extractTextFromMessage(inner).trim()
       const clientPhone = resolveClientPhone(msg.key)
 
-      // Si el mensaje salió desde tu celular y NO lo envió el bot -> pausa automática (human takeover)
+      // Si el mensaje salió desde tu celular y NO lo envió el bot:
+      // - Si es tu propio chat ("Mensajes contigo mismo" en el número de Bravo) -> Modo Dueño
+      // - Si es el chat con un cliente -> pausa automática (human takeover)
+      let selfChat = false
       if (msg.key?.fromMe) {
         if (isBotSentMessage(msg.key.id)) continue
+        if (isRecentBotReply(remoteJid, text)) continue
         if (inner.reactionMessage || inner.protocolMessage) continue
-        enqueueChat(remoteJid, async () => {
-          try {
-            const res = await callBackend('/whatsapp/bridge/human-takeover', {
-              phone: clientPhone,
-              text,
-              system: 'bravo',
-            })
-            console.log(`[BRAVO-WA] Intervención humana en ${clientPhone}: ${res.status}`)
-          } catch (err) {
-            console.error('[BRAVO-WA] Error registrando pausa humana:', err.message)
-          }
-        })
-        continue
+        if (isSelfChatMessage(msg, sock)) {
+          selfChat = true
+        } else {
+          // Cancelar cualquier ráfaga pendiente para no responder después de la intervención humana
+          clearPendingBatch(remoteJid)
+          enqueueChat(remoteJid, async () => {
+            try {
+              const res = await callBackend('/whatsapp/bridge/human-takeover', {
+                phone: clientPhone,
+                text,
+                system: 'bravo',
+              })
+              console.log(`[BRAVO-WA] Intervención humana en ${clientPhone}: ${res.status}`)
+            } catch (err) {
+              console.error('[BRAVO-WA] Error registrando pausa humana:', err.message)
+            }
+          })
+          continue
+        }
       }
 
       // Ignorar silenciosamente stickers, reacciones, GIFs sin texto y mensajes de solo emojis
@@ -432,113 +618,121 @@ async function startBridge() {
         continue
       }
 
-      enqueueChat(remoteJid, async () => {
-        try {
-          let mediaBase64 = null
-          let mediaMimetype = null
-          let audioBase64 = null
-          let audioMimetype = null
-          let videoBase64 = null
-          let videoMimetype = null
-
-          if (inner.imageMessage) {
-            const declaredLength = Number(inner.imageMessage.fileLength || 0)
-            if (declaredLength === 0 || declaredLength <= MAX_IMAGE_BYTES) {
-              try {
-                const buffer = await downloadMediaMessage(
-                  msg,
-                  'buffer',
-                  {},
-                  { logger, reuploadRequest: sock.updateMediaMessage }
-                )
-                if (buffer && buffer.length <= MAX_IMAGE_BYTES) {
-                  mediaBase64 = buffer.toString('base64')
-                  mediaMimetype = inner.imageMessage.mimetype || 'image/jpeg'
-                }
-              } catch (dlErr) {
-                console.warn('[BRAVO-WA] No se pudo descargar imagen adjunta:', dlErr.message)
-              }
-            }
-          }
-
-          if (inner.audioMessage) {
-            const declaredAudioLength = Number(inner.audioMessage.fileLength || 0)
-            if (declaredAudioLength === 0 || declaredAudioLength <= MAX_AUDIO_BYTES) {
-              try {
-                const audioBuffer = await downloadMediaMessage(
-                  msg,
-                  'buffer',
-                  {},
-                  { logger, reuploadRequest: sock.updateMediaMessage }
-                )
-                if (audioBuffer && audioBuffer.length <= MAX_AUDIO_BYTES) {
-                  audioBase64 = audioBuffer.toString('base64')
-                  audioMimetype = inner.audioMessage.mimetype || 'audio/ogg; codecs=opus'
-                }
-              } catch (dlErr) {
-                console.warn('[BRAVO-WA] No se pudo descargar nota de voz:', dlErr.message)
-              }
-            }
-          }
-
-          if (inner.videoMessage && !inner.videoMessage.gifPlayback) {
-            const declaredVideoLength = Number(inner.videoMessage.fileLength || 0)
-            if (declaredVideoLength === 0 || declaredVideoLength <= MAX_VIDEO_BYTES) {
-              try {
-                const videoBuffer = await downloadMediaMessage(
-                  msg,
-                  'buffer',
-                  {},
-                  { logger, reuploadRequest: sock.updateMediaMessage }
-                )
-                if (videoBuffer && videoBuffer.length <= MAX_VIDEO_BYTES) {
-                  videoBase64 = videoBuffer.toString('base64')
-                  videoMimetype = inner.videoMessage.mimetype || 'video/mp4'
-                }
-              } catch (dlErr) {
-                console.warn('[BRAVO-WA] No se pudo descargar video adjunto:', dlErr.message)
-              }
-            }
-          }
-
-          const result = await callBackend('/whatsapp/bridge/incoming', {
-            phone: clientPhone,
-            text,
-            contact_name: msg.pushName || null,
-            media_base64: mediaBase64,
-            media_mimetype: mediaMimetype,
-            audio_base64: audioBase64,
-            audio_mimetype: audioMimetype,
-            video_base64: videoBase64,
-            video_mimetype: videoMimetype,
-            system: 'bravo',
-          })
-
-          if (!result.reply) {
-            if (result.paused) {
-              console.log(`[BRAVO-WA] Chat en pausa humana (${clientPhone}), sin respuesta automática.`)
-            }
-            return
-          }
-
-          // Pausa natural corta con indicador "escribiendo..." para respuesta fluida
-          await sock.sendPresenceUpdate('composing', remoteJid).catch(() => {})
-          const delayMs = 1100 + Math.floor(Math.random() * 900)
-          await sleep(delayMs)
-
-          const sent = await sock.sendMessage(remoteJid, { text: result.reply })
-          rememberBotMessage(sent?.key?.id)
-          await sock.sendPresenceUpdate('paused', remoteJid).catch(() => {})
-
-          if (result.order_number) {
-            console.log(`[BRAVO-WA] Orden agendada en Bravo: ${result.order_number} (cliente ${clientPhone})`)
-          } else {
-            console.log(`[BRAVO-WA] Respondido a ${clientPhone} (etapa: ${result.stage})`)
-          }
-        } catch (err) {
-          console.error(`[BRAVO-WA] Error procesando mensaje de ${clientPhone}:`, err.message)
+      let batch = pendingBatches.get(remoteJid)
+      if (!batch) {
+        batch = {
+          remoteJid,
+          clientPhone: selfChat ? (sock.user?.id || clientPhone) : clientPhone,
+          contactName: msg.pushName || (selfChat ? 'Dueño BRAVO' : null),
+          isSelfChat: selfChat,
+          texts: [],
+          images: [],
+          audios: [],
+          videos: [],
+          messageCount: 0,
+          firstAt: Date.now(),
+          inFlightDownloads: 0,
+          timer: null,
         }
-      })
+        pendingBatches.set(remoteJid, batch)
+      }
+      batch.messageCount += 1
+      if (!batch.contactName && msg.pushName) {
+        batch.contactName = msg.pushName
+      }
+      if (text) {
+        batch.texts.push(text)
+      }
+
+      const docMsg = getDocumentMessage(inner)
+      const docMediaKind = getDocumentMediaKind(inner)
+      const wantsImage = Boolean(inner.imageMessage || (docMsg && docMediaKind === 'image'))
+      const wantsAudio = Boolean(inner.audioMessage || (docMsg && docMediaKind === 'audio'))
+      const wantsVideo = Boolean(inner.videoMessage && !inner.videoMessage.gifPlayback)
+
+      if (wantsImage || wantsAudio || wantsVideo) {
+        batch.inFlightDownloads += 1
+        if (batch.timer) {
+          clearTimeout(batch.timer)
+          batch.timer = null
+        }
+        ;(async () => {
+          try {
+            if (wantsImage && batch.images.length < 6) {
+              const imgMeta = inner.imageMessage || docMsg
+              const declaredLength = Number(imgMeta.fileLength || 0)
+              if (declaredLength === 0 || declaredLength <= MAX_IMAGE_BYTES) {
+                try {
+                  const buffer = await downloadMediaMessage(
+                    msg,
+                    'buffer',
+                    {},
+                    { logger, reuploadRequest: sock.updateMediaMessage }
+                  )
+                  if (buffer && buffer.length <= MAX_IMAGE_BYTES) {
+                    batch.images.push({
+                      base64: buffer.toString('base64'),
+                      mimetype: imgMeta.mimetype || 'image/jpeg',
+                    })
+                  }
+                } catch (dlErr) {
+                  console.warn('[BRAVO-WA] No se pudo descargar imagen adjunta:', dlErr.message)
+                }
+              }
+            }
+
+            if (wantsAudio && batch.audios.length < 4) {
+              const audioMeta = inner.audioMessage || docMsg
+              const declaredAudioLength = Number(audioMeta.fileLength || 0)
+              if (declaredAudioLength === 0 || declaredAudioLength <= MAX_AUDIO_BYTES) {
+                try {
+                  const audioBuffer = await downloadMediaMessage(
+                    msg,
+                    'buffer',
+                    {},
+                    { logger, reuploadRequest: sock.updateMediaMessage }
+                  )
+                  if (audioBuffer && audioBuffer.length <= MAX_AUDIO_BYTES) {
+                    batch.audios.push({
+                      base64: audioBuffer.toString('base64'),
+                      mimetype: audioMeta.mimetype || 'audio/ogg; codecs=opus',
+                    })
+                  }
+                } catch (dlErr) {
+                  console.warn('[BRAVO-WA] No se pudo descargar nota de voz:', dlErr.message)
+                }
+              }
+            }
+
+            if (wantsVideo && batch.videos.length < 2) {
+              const declaredVideoLength = Number(inner.videoMessage.fileLength || 0)
+              if (declaredVideoLength === 0 || declaredVideoLength <= MAX_VIDEO_BYTES) {
+                try {
+                  const videoBuffer = await downloadMediaMessage(
+                    msg,
+                    'buffer',
+                    {},
+                    { logger, reuploadRequest: sock.updateMediaMessage }
+                  )
+                  if (videoBuffer && videoBuffer.length <= MAX_VIDEO_BYTES) {
+                    batch.videos.push({
+                      base64: videoBuffer.toString('base64'),
+                      mimetype: inner.videoMessage.mimetype || 'video/mp4',
+                    })
+                  }
+                } catch (dlErr) {
+                  console.warn('[BRAVO-WA] No se pudo descargar video adjunto:', dlErr.message)
+                }
+              }
+            }
+          } finally {
+            batch.inFlightDownloads = Math.max(0, batch.inFlightDownloads - 1)
+            scheduleBatchFlush(remoteJid)
+          }
+        })()
+      } else {
+        scheduleBatchFlush(remoteJid)
+      }
     }
   })
 }

@@ -18,8 +18,11 @@ class Settings(BaseSettings):
     WHATSAPP_BRIDGE_SECRET: str = "bravo-local-bridge-dev-secret"
     WHATSAPP_BRIDGE_URL: str = "http://127.0.0.1:8182"
     WHATSAPP_HUMAN_PAUSE_MINUTES: int = 240
+    WHATSAPP_ADMIN_PHONES: str = ""
+    WHATSAPP_TRAINER_PHONES: str = ""
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_FALLBACK_MODELS: str = "gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemini-flash-lite-latest"
     CORS_ORIGINS: str = ""
     CORS_ORIGIN_REGEX: str = ""
 

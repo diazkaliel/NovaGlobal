@@ -14,6 +14,11 @@ from app.models.client import Client
 from app.models.inventory import InventoryItem
 from app.models.repair import Repair, RepairComment, RepairHistory
 from app.models.whatsapp_session import WhatsAppSession
+from app.services.bravo_admin_assistant import (
+    handle_admin_whatsapp_query,
+    is_admin_whatsapp_user,
+    notify_bravo_supervisors,
+)
 from app.services.bravo_gemini_ai import analyze_with_gemini, is_gemini_configured
 from app.services.repair_service import generate_order_number
 from app.services.whatsapp_bot import get_active_config
@@ -697,10 +702,10 @@ async def _build_catalog_context_for_ai(db: AsyncSession) -> str:
 def _append_ai_history(draft: dict, user_msg: str, model_reply: str) -> list[dict]:
     history = list(draft.get("ai_history") or [])
     if user_msg:
-        history.append({"role": "user", "text": user_msg[:600]})
+        history.append({"role": "user", "text": user_msg[:900]})
     if model_reply:
-        history.append({"role": "model", "text": model_reply[:600]})
-    return history[-10:]
+        history.append({"role": "model", "text": model_reply[:900]})
+    return history[-16:]
 
 
 async def _handle_with_gemini_mode(
@@ -716,6 +721,9 @@ async def _handle_with_gemini_mode(
     image_mimetype: str | None,
     video_base64: str | None,
     video_mimetype: str | None,
+    extra_images: list[tuple[str, str]] | None = None,
+    extra_audios: list[tuple[str, str]] | None = None,
+    extra_videos: list[tuple[str, str]] | None = None,
     now: datetime,
 ) -> BotTurnResult | None:
     """
@@ -733,7 +741,8 @@ async def _handle_with_gemini_mode(
     catalog_summary = await _build_catalog_context_for_ai(db)
     was_awaiting_confirmation = session.stage == "ai_confirm"
 
-    decision = await analyze_with_gemini(
+    training_rules = (config.content or {}).get("ai_training_rules") or []
+    gemini_kwargs = dict(
         text=raw_text,
         history=list(draft.get("ai_history") or []),
         catalog_summary=catalog_summary,
@@ -751,6 +760,16 @@ async def _handle_with_gemini_mode(
         video_base64=video_base64,
         video_mimetype=video_mimetype,
     )
+    if training_rules:
+        gemini_kwargs["training_rules"] = training_rules
+    if extra_images:
+        gemini_kwargs["extra_images"] = extra_images
+    if extra_audios:
+        gemini_kwargs["extra_audios"] = extra_audios
+    if extra_videos:
+        gemini_kwargs["extra_videos"] = extra_videos
+
+    decision = await analyze_with_gemini(**gemini_kwargs)
     if decision is None:
         return None
 
@@ -795,6 +814,13 @@ async def _handle_with_gemini_mode(
         draft["ai_history"] = _append_ai_history(draft, user_turn_summary, decision.reply)
         session.draft_data = draft
         await db.commit()
+        await notify_bravo_supervisors(
+            f"🙋 *Atención humana solicitada en BRAVO*\n\n"
+            f"• *Cliente:* {session.contact_name or 'Sin nombre'} ({phone})\n"
+            f"• *Mensaje:* {(user_turn_summary or raw_text)[:300]}\n\n"
+            "_El bot se pausó en ese chat para que puedan responder directamente._",
+            exclude_phone=phone,
+        )
         return BotTurnResult(reply=decision.reply, paused=True, stage="human_handoff")
 
     # Acción: consultar estado de una orden existente
@@ -855,6 +881,16 @@ async def _handle_with_gemini_mode(
         session.stage = "menu"
         session.draft_data = {"ai_history": preserved_history}
         await db.commit()
+        await notify_bravo_supervisors(
+            f"🆕 *Nueva orden agendada por WhatsApp (Por Aprobar)*\n\n"
+            f"• *Orden:* `{order.order_number}`\n"
+            f"• *Cliente:* {session.contact_name or 'Sin nombre'} ({phone})\n"
+            f"• *Pedido:* {order.device_type} ({order.model})\n"
+            f"• *Entrega solicitada:* {delivery_str}\n"
+            f"• *Diseño adjunto:* {'Sí' if order.design_file_url else 'No'}\n\n"
+            "_Ya está en la bandeja Por Aprobar del panel Bravo._",
+            exclude_phone=phone,
+        )
         return BotTurnResult(
             reply=final_reply,
             stage="menu",
@@ -883,6 +919,10 @@ async def handle_bravo_whatsapp_message(
     image_mimetype: str | None = None,
     video_base64: str | None = None,
     video_mimetype: str | None = None,
+    extra_images: list[tuple[str, str]] | None = None,
+    extra_audios: list[tuple[str, str]] | None = None,
+    extra_videos: list[tuple[str, str]] | None = None,
+    is_self_chat: bool = False,
     system: str = "bravo",
 ) -> BotTurnResult:
     """
@@ -900,6 +940,48 @@ async def handle_bravo_whatsapp_message(
     raw_text = (text or "").strip()
     norm = normalize_text(raw_text)
 
+    # 0. Modo Dueño / Asistente Interno del Taller (desde número autorizado o chat propio de Bravo)
+    if is_admin_whatsapp_user(phone, is_self_chat=is_self_chat):
+        draft_check = dict(session.draft_data or {})
+        if norm in {"/modo cliente", "modo cliente"}:
+            draft_check["admin_test_as_client"] = True
+            session.draft_data = draft_check
+            session.stage = "menu"
+            await db.commit()
+            return BotTurnResult(
+                reply="🧪 Cambiado a *Modo Prueba Cliente*. Ahora te atenderé como a un cliente normal. Escribe `/modo admin` cuando quieras volver al Modo Dueño.",
+                stage="menu",
+            )
+        if norm in {"/modo admin", "modo admin", "/modo dueno", "modo dueno", "/admin"}:
+            draft_check.pop("admin_test_as_client", None)
+            session.draft_data = draft_check
+            session.stage = "admin_assistant"
+            await db.commit()
+            return BotTurnResult(
+                reply="🛠️ Volviste al *Modo Dueño BRAVO*. Pregúntame en texto o audio qué órdenes tienes pendientes o usa `/resumen`.",
+                stage="admin_assistant",
+            )
+        if not draft_check.get("admin_test_as_client"):
+            has_admin_input = bool(raw_text or audio_base64 or image_base64 or extra_audios or extra_images)
+            if not has_admin_input:
+                await db.commit()
+                return BotTurnResult(reply=None, paused=False, stage=session.stage)
+            admin_reply = await handle_admin_whatsapp_query(
+                db=db,
+                session=session,
+                raw_phone=phone,
+                raw_text=raw_text,
+                is_self_chat=is_self_chat,
+                media_url=media_url,
+                audio_base64=audio_base64,
+                audio_mimetype=audio_mimetype,
+                image_base64=image_base64,
+                image_mimetype=image_mimetype,
+                extra_images=extra_images,
+                extra_audios=extra_audios,
+            )
+            return BotTurnResult(reply=admin_reply, paused=False, stage="admin_assistant")
+
     # 1. Respetar pausa humana activa (si el dueño intervino desde su celular o el cliente pidió persona)
     if session.paused_until is not None:
         paused_until = session.paused_until
@@ -914,7 +996,7 @@ async def handle_bravo_whatsapp_message(
             session.stage = "menu"
 
     # Ignorar silenciosamente stickers, reacciones, GIFs sin texto o mensajes compuestos solo por emojis/emoticones
-    has_media = bool(media_url or audio_base64 or video_base64)
+    has_media = bool(media_url or audio_base64 or video_base64 or extra_images or extra_audios or extra_videos)
     if not has_media and (not raw_text or is_emoji_or_emoticon_only(raw_text)):
         await db.commit()
         return BotTurnResult(reply=None, paused=False, stage=session.stage)
@@ -933,6 +1015,9 @@ async def handle_bravo_whatsapp_message(
             image_mimetype=image_mimetype,
             video_base64=video_base64,
             video_mimetype=video_mimetype,
+            extra_images=extra_images,
+            extra_audios=extra_audios,
+            extra_videos=extra_videos,
             now=now,
         )
         if ai_result is not None:
@@ -970,6 +1055,13 @@ async def handle_bravo_whatsapp_message(
         session.stage = "human_handoff"
         session.paused_until = now + timedelta(minutes=pause_minutes)
         await db.commit()
+        await notify_bravo_supervisors(
+            f"🙋 *Atención humana solicitada en BRAVO*\n\n"
+            f"• *Cliente:* {session.contact_name or 'Sin nombre'} ({phone})\n"
+            f"• *Mensaje:* {(raw_text or 'Opción 5 - Hablar con persona')[:300]}\n\n"
+            "_El bot se pausó en ese chat para que puedan responder directamente._",
+            exclude_phone=phone,
+        )
         return BotTurnResult(
             reply=(
                 "Perfecto, dejo esta conversación en manos del equipo de *BRAVO*.\n"
@@ -1186,6 +1278,16 @@ async def handle_bravo_whatsapp_message(
                 order.estimated_delivery.strftime("%d/%m/%Y")
                 if order.estimated_delivery
                 else draft.get("estimated_delivery_text", "Por definir")
+            )
+            await notify_bravo_supervisors(
+                f"🆕 *Nueva orden agendada por WhatsApp (Por Aprobar)*\n\n"
+                f"• *Orden:* `{order.order_number}`\n"
+                f"• *Cliente:* {session.contact_name or 'Sin nombre'} ({phone})\n"
+                f"• *Pedido:* {order.device_type} ({order.model})\n"
+                f"• *Entrega solicitada:* {delivery_str}\n"
+                f"• *Diseño adjunto:* {'Sí' if order.design_file_url else 'No'}\n\n"
+                "_Ya está en la bandeja Por Aprobar del panel Bravo._",
+                exclude_phone=phone,
             )
             return BotTurnResult(
                 reply=(

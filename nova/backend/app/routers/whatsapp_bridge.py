@@ -24,11 +24,14 @@ ALLOWED_IMAGE_MIME_TYPES = {
 }
 ALLOWED_AUDIO_MIME_TYPES = {
     "audio/ogg",
+    "audio/opus",
     "audio/mpeg",
     "audio/mp3",
     "audio/mp4",
     "audio/m4a",
+    "audio/x-m4a",
     "audio/wav",
+    "audio/x-wav",
     "audio/webm",
     "audio/aac",
 }
@@ -60,9 +63,14 @@ def verify_bridge_secret(
         )
 
 
+class BridgeMediaAttachment(BaseModel):
+    base64: str
+    mimetype: str | None = Field(default=None, max_length=80)
+
+
 class BridgeIncomingRequest(BaseModel):
     phone: str = Field(..., min_length=6, max_length=64)
-    text: str = Field(default="", max_length=4000)
+    text: str = Field(default="", max_length=8000)
     contact_name: str | None = Field(default=None, max_length=120)
     media_base64: str | None = Field(default=None)
     media_mimetype: str | None = Field(default=None, max_length=80)
@@ -70,6 +78,10 @@ class BridgeIncomingRequest(BaseModel):
     audio_mimetype: str | None = Field(default=None, max_length=80)
     video_base64: str | None = Field(default=None)
     video_mimetype: str | None = Field(default=None, max_length=80)
+    images: list[BridgeMediaAttachment] = Field(default_factory=list, max_length=6)
+    audios: list[BridgeMediaAttachment] = Field(default_factory=list, max_length=4)
+    videos: list[BridgeMediaAttachment] = Field(default_factory=list, max_length=2)
+    is_self_chat: bool = Field(default=False)
     system: str = Field(default="bravo", pattern="^(bravo)$")
 
 
@@ -118,7 +130,14 @@ def validate_incoming_audio(audio_base64: str, mimetype: str | None) -> tuple[st
         return None, None
     if not raw_bytes or len(raw_bytes) > MAX_AUDIO_BYTES:
         return None, None
-    normalized_mime = "audio/mpeg" if mime == "audio/mp3" else mime
+    mime_normalization = {
+        "audio/mp3": "audio/mpeg",
+        "audio/m4a": "audio/mp4",
+        "audio/x-m4a": "audio/mp4",
+        "audio/x-wav": "audio/wav",
+        "audio/opus": "audio/ogg",
+    }
+    normalized_mime = mime_normalization.get(mime, mime)
     return audio_base64, normalized_mime
 
 
@@ -157,24 +176,56 @@ async def bridge_incoming_message(
     media_url: str | None = None
     valid_image_b64: str | None = None
     valid_image_mime: str | None = None
+    extra_images: list[tuple[str, str]] = []
     if payload.media_base64:
         media_url, valid_image_mime = save_incoming_media(payload.media_base64, payload.media_mimetype)
         if media_url:
             valid_image_b64 = payload.media_base64
+    for img_att in payload.images:
+        if payload.media_base64 and img_att.base64 == payload.media_base64:
+            continue
+        saved_url, norm_mime = save_incoming_media(img_att.base64, img_att.mimetype)
+        if saved_url and norm_mime:
+            if not media_url:
+                media_url = saved_url
+                valid_image_b64 = img_att.base64
+                valid_image_mime = norm_mime
+            else:
+                extra_images.append((img_att.base64, norm_mime))
 
     valid_audio_b64: str | None = None
     valid_audio_mime: str | None = None
+    extra_audios: list[tuple[str, str]] = []
     if payload.audio_base64:
         valid_audio_b64, valid_audio_mime = validate_incoming_audio(
             payload.audio_base64, payload.audio_mimetype
         )
+    for aud_att in payload.audios:
+        if payload.audio_base64 and aud_att.base64 == payload.audio_base64:
+            continue
+        a_b64, a_mime = validate_incoming_audio(aud_att.base64, aud_att.mimetype)
+        if a_b64 and a_mime:
+            if not valid_audio_b64:
+                valid_audio_b64, valid_audio_mime = a_b64, a_mime
+            else:
+                extra_audios.append((a_b64, a_mime))
 
     valid_video_b64: str | None = None
     valid_video_mime: str | None = None
+    extra_videos: list[tuple[str, str]] = []
     if payload.video_base64:
         valid_video_b64, valid_video_mime = validate_incoming_video(
             payload.video_base64, payload.video_mimetype
         )
+    for vid_att in payload.videos:
+        if payload.video_base64 and vid_att.base64 == payload.video_base64:
+            continue
+        v_b64, v_mime = validate_incoming_video(vid_att.base64, vid_att.mimetype)
+        if v_b64 and v_mime:
+            if not valid_video_b64:
+                valid_video_b64, valid_video_mime = v_b64, v_mime
+            else:
+                extra_videos.append((v_b64, v_mime))
 
     result = await handle_bravo_whatsapp_message(
         db=db,
@@ -188,6 +239,10 @@ async def bridge_incoming_message(
         image_mimetype=valid_image_mime,
         video_base64=valid_video_b64,
         video_mimetype=valid_video_mime,
+        extra_images=extra_images or None,
+        extra_audios=extra_audios or None,
+        extra_videos=extra_videos or None,
+        is_self_chat=payload.is_self_chat,
         system=payload.system,
     )
     return BridgeIncomingResponse(
