@@ -203,7 +203,7 @@ async def _resolve_default_admin_user_id(db: AsyncSession) -> int | None:
 async def execute_cash_summary(db: AsyncSession, period: str = "hoy") -> str:
     norm_period = _strip_accents_lower(period)
     now_cl = _now_chile()
-    now_utc_naive = datetime.utcnow()
+    now_utc_naive = datetime.now(timezone.utc).replace(tzinfo=None)
 
     if "mes" in norm_period or "30" in norm_period:
         days_back = 30

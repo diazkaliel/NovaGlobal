@@ -2,7 +2,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_
 from sqlalchemy.orm import selectinload
 from fastapi import HTTPException, status
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from app.models.cash_register import CashRegisterSession, CashRegisterTransaction
@@ -91,7 +91,7 @@ async def close_session(db: AsyncSession, session_id: int, close_data: CashRegis
             detail="Esta sesión de caja ya se encuentra cerrada."
         )
 
-    session.closed_at = datetime.utcnow()
+    session.closed_at = datetime.now(timezone.utc).replace(tzinfo=None)
     session.closed_by_id = user_id
     session.actual_balance = float(Decimal(str(close_data.actual_balance)))
     session.status = "closed"
